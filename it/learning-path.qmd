@@ -12,25 +12,32 @@ La versione italiana copre tutto il corso tranne il percorso facoltativo di deep
 
 ## La mappa
 
+
 ```{mermaid}
 %%| fig-cap: "I moduli e le loro principali dipendenze. Frecce continue: necessarie; frecce tratteggiate: utili."
-flowchart LR
+
+flowchart TB
+
   subgraph L1["Livello 1 · Fondamenti di R"]
     M1["1 · Primi passi"] --> M2["2 · Lavorare con i dati"]
     M1 --> M3["3 · Programmazione"]
     M2 --> M4["4 · Importare ed esportare dati"]
   end
+
   subgraph L2["Livello 2 · Descrivere ed esplorare"]
     M5["5 · Statistica descrittiva"] --> M6["6 · Visualizzazione"]
   end
+
   subgraph L3["Livello 3 · Incertezza e inferenza"]
     M7["7 · Probabilità e simulazione"] --> M8["8 · Inferenza statistica"]
   end
+
   subgraph L4["Livello 4 · Modelli e apprendimento"]
     M9["9 · Modelli di regressione"] --> M10["10 · Apprendimento supervisionato"]
     M11["11 · Riduzione della dimensionalità"] --> M12["12 · Clustering"]
     M10 -.-> M13["13 · Deep learning (facoltativo)"]
   end
+
   M4 --> M5
   M6 --> M7
   M8 --> M9
@@ -38,6 +45,22 @@ flowchart LR
   M3 -.-> M7
   M10 --> CAP(["Progetto finale"])
   M12 --> CAP
+
+  %% Stile dei moduli
+  classDef default fill:#ffffff,stroke:#64748b,color:#0f172a,stroke-width:1px
+
+  %% Stile dei quattro livelli
+  style L1 fill:#f8fafc,stroke:#cbd5e1,color:#0f172a,stroke-width:1px
+  style L2 fill:#f8fafc,stroke:#cbd5e1,color:#0f172a,stroke-width:1px
+  style L3 fill:#f8fafc,stroke:#cbd5e1,color:#0f172a,stroke-width:1px
+  style L4 fill:#f8fafc,stroke:#cbd5e1,color:#0f172a,stroke-width:1px
+
+  %% Evidenziazione del progetto finale
+  classDef capstone fill:#e2e8f0,stroke:#334155,color:#0f172a,stroke-width:2px
+  class CAP capstone
+
+  %% Stile delle connessioni
+  linkStyle default stroke:#64748b,stroke-width:1.5px
 ```
 
 ## Che cosa ti dà ogni livello
