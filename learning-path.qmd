@@ -8,25 +8,32 @@ The course grows in **four levels**. Each level uses the tools of the previous o
 
 ## The map
 
+
 ```{mermaid}
 %%| fig-cap: "Modules and their main dependencies. Solid arrows: required; dashed arrows: helpful."
-flowchart LR
+
+flowchart TB
+
   subgraph L1["Level 1 · R foundations"]
     M1["1 · Getting started"] --> M2["2 · Working with data"]
     M1 --> M3["3 · Programming"]
     M2 --> M4["4 · Data in and out"]
   end
+
   subgraph L2["Level 2 · Describe & explore"]
     M5["5 · Descriptive statistics"] --> M6["6 · Visualisation"]
   end
+
   subgraph L3["Level 3 · Uncertainty & inference"]
     M7["7 · Probability & simulation"] --> M8["8 · Statistical inference"]
   end
+
   subgraph L4["Level 4 · Models & learning"]
     M9["9 · Regression models"] --> M10["10 · Supervised learning"]
     M11["11 · Dimensionality reduction"] --> M12["12 · Clustering"]
     M10 -.-> M13["13 · Deep learning (optional)"]
   end
+
   M4 --> M5
   M6 --> M7
   M8 --> M9
@@ -34,7 +41,24 @@ flowchart LR
   M3 -.-> M7
   M10 --> CAP(["Capstone project"])
   M12 --> CAP
+
+  %% Node styling
+  classDef default fill:#ffffff,stroke:#64748b,color:#0f172a,stroke-width:1px
+
+  %% Level styling
+  style L1 fill:#f8fafc,stroke:#cbd5e1,color:#0f172a,stroke-width:1px
+  style L2 fill:#f8fafc,stroke:#cbd5e1,color:#0f172a,stroke-width:1px
+  style L3 fill:#f8fafc,stroke:#cbd5e1,color:#0f172a,stroke-width:1px
+  style L4 fill:#f8fafc,stroke:#cbd5e1,color:#0f172a,stroke-width:1px
+
+  %% Capstone project
+  classDef capstone fill:#e2e8f0,stroke:#334155,color:#0f172a,stroke-width:2px
+  class CAP capstone
+
+  %% Connections
+  linkStyle default stroke:#64748b,stroke-width:1.5px
 ```
+
 
 ## What each level gives you
 
