@@ -270,7 +270,7 @@ Ogni nuovo albero è adattato agli pseudo-residui, quindi il boosting è una **d
 | Errore quadratico ($y$ numerica) | $\tfrac12 (y - F)^2$ | $y - F$ — il residuo ordinario |
 | Log-loss ($y \in \{0,1\}$, $p = 1/(1+e^{-F})$) | $-[y \log p + (1-y)\log(1-p)]$ | $y - p$ — osservato meno probabilità prevista |
 
-(La vecchia versione di questa lezione scriveva lo pseudo-residuo come meno la perdita stessa, $-L(y_i, F)$, dimenticando la derivata: quella quantità è sempre negativa e non indica alcuna direzione utile.)
+(Un errore frequente è scrivere lo pseudo-residuo come meno la perdita stessa, $-L(y_i, F)$, dimenticando la derivata: quella quantità non è mai positiva e non indica alcuna direzione utile.)
 
 Possiamo verificare numericamente la riga della log-loss, approssimando la derivata con una piccola differenza finita:
 
@@ -365,7 +365,7 @@ xgb_rec <- recipe(survived ~ ., data = titanic_train) |>
   step_dummy(all_nominal_predictors())
 ```
 
-A differenza della vecchia versione di questa lezione, non includiamo insieme `fare` e una sua copia trasformata in logaritmo (per gli alberi contengono esattamente la stessa informazione), e non inventiamo un indicatore "age < 18" chiamandolo interazione: gli alberi di profondità ≥ 2 trovano le interazioni da soli.
+Non serve includere insieme `fare` e una sua copia trasformata in logaritmo (per gli alberi contengono esattamente la stessa informazione), né aggiungere un indicatore "age < 18" chiamandolo interazione: gli alberi di profondità ≥ 2 trovano le interazioni da soli.
 
 ### Specifica del modello e ottimizzazione
 
@@ -571,7 +571,7 @@ Con pazienza 5, l'addestramento si ferma presto in un minimo locale (circa 83 al
 :::
 
 ::: {.exercise}
-[★★]{.stars} **Esercizio 3 — correggi la vecchia lezione.** La vecchia versione di questa lezione scriveva gli pseudo-residui come $r_{im} = -L(y_i, F_{m-1}(x_i))$, e la sua "ricerca su griglia degli iperparametri" era
+[★★]{.stars} **Esercizio 3 — trova gli errori.** Una dispensa definisce gli pseudo-residui come $r_{im} = -L(y_i, F_{m-1}(x_i))$, e la sua "ricerca su griglia degli iperparametri" è
 
 ```r
 param_grid <- expand.grid(max_depth = c(3, 4, 5), eta = c(0.05, 0.1, 0.15))

@@ -151,6 +151,10 @@ Explanation.
 - Randomness: `set.seed()` in the same chunk.
 - ggplot2: `linewidth` (not `size`) for lines; `labs()` for every plot; don't add `theme_*()` (the global theme is set in `_common.R`), except when the lesson is teaching themes. Use `#| fig-cap:` and `#| label: fig-...` for important figures.
 - Deprecated → modern: `fct_explicit_na()` → `fct_na_value_to_level()`; `fun.y` → `fun`; `gather/spread` → `pivot_longer/wider`; `sample_n` → `slice_sample`; `xgboost` `watchlist` → `evals`; `tree_method="gpu_hist"` → `device="cuda"`; `mutate_at/_if/_all` → `across()`; `summarise(..., .groups = "drop")` or `.by =`.
+- Figure size: set `#| fig-height:` (and `fig-width`) or `#| fig-asp:` in the chunk. Never put `fig.asp` in `_quarto.yml`: it silently overrides every `fig-height`.
+- Panels with numbers in their names (`"n = 5"`, `"n = 30"`, …) need a factor with explicit `levels`, otherwise they are sorted alphabetically.
+- Do not mention earlier versions of the course in a lesson: students never saw them.
+- Colours come from `okabe_ito` in `_common.R`; yellow is last because it is hard to see on white.
 - Chunks that write files or take very long: `#| eval: false` and explain.
 - The main teaching dataset is the base-R **`penguins`** (R ≥ 4.5; columns: `species, island, bill_len, bill_dep, flipper_len, body_mass, sex, year` — NOT the palmerpenguins names). Other datasets live in `data/` (see `data/README.md`).
 - Level 4 machine learning uses **tidymodels** (`rsample`, `recipes`, `parsnip`, `workflows`, `tune`, `yardstick`; variable importance via the helpers `plot_importance()` and `permutation_importance()` in `_common.R`, since `vip` was archived from CRAN). Preprocessing is always inside a recipe estimated on the training set (no leakage). Splits: `initial_split(strata = ...)`, `vfold_cv(strata = ...)`, `initial_validation_split()` when a validation set is useful. Engines: `rpart`, `ranger`, `xgboost`, `kernlab`, `glmnet`.

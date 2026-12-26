@@ -252,7 +252,7 @@ A forest of 1000 trees cannot be read like a single tree. **Variable importance*
 | ranger | `importance = "impurity"` (or `"impurity_corrected"`) | `importance = "permutation"` |
 | randomForest | `importance(fit, type = 2)` — `MeanDecreaseGini` | `importance(fit, type = 1)` — `MeanDecreaseAccuracy` (classification) or `%IncMSE` (regression) |
 
-(The old version of this lesson had the last row swapped: in `randomForest`, `type = 1` is the **permutation** measure and `type = 2` the **impurity** measure; `%IncMSE` exists only for regression forests.)
+(The last row is easy to swap: in `randomForest`, `type = 1` is the **permutation** measure and `type = 2` the **impurity** measure; `%IncMSE` exists only for regression forests.)
 
 ### The bias of impurity importance, demonstrated
 

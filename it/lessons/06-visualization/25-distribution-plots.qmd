@@ -219,7 +219,7 @@ Per questo i boxplot danno il meglio **combinati con i punti**, oppure per confr
 
 ## 5. Confrontare gruppi: l'ozono per mese
 
-La vecchia versione di questo corso esplorava i livelli di ozono di New York per mese. Prima prepariamo i dati: `Month` diventa un fattore con i nomi dei mesi (in inglese, come in `month.name`), e una nuova variabile categoriale divide ogni mese in inizio, metà e fine.
+Confrontiamo ora i livelli di ozono a New York nei mesi di `airquality`. Prima prepariamo i dati: `Month` diventa un fattore con i nomi dei mesi (in inglese, come in `month.name`), e una nuova variabile categoriale divide ogni mese in inizio, metà e fine.
 
 ```{r}
 #| label: air-data

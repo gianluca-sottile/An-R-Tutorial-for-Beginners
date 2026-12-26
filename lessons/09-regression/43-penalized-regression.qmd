@@ -229,7 +229,7 @@ Use `model.matrix(y ~ ., data)[, -1]` (one reference level per factor). The pena
 
 ```{r}
 #| label: fig-ridge-path
-#| fig-cap: "Ridge coefficient paths for the mtcars model. Each line is one coefficient. On the right (large lambda) all coefficients are squeezed towards zero; moving left, the penalty weakens and they approach their OLS values. The numbers on top are the number of non-zero coefficients — always all of them for ridge."
+#| fig-cap: "Ridge coefficient paths for the mtcars model. Each line is one coefficient. The x axis is minus log(lambda): on the left (large lambda) all coefficients are squeezed towards zero; moving right, the penalty weakens and they approach their OLS values. The numbers on top are the number of non-zero coefficients — always all of them for ridge."
 fit_ridge <- glmnet(X, y, alpha = 0)
 plot(fit_ridge, xvar = "lambda", label = TRUE)
 ```
@@ -237,9 +237,10 @@ plot(fit_ridge, xvar = "lambda", label = TRUE)
 ::: {.callout-tip .read-output}
 ## How to read a coefficient path
 
-- The x axis is $\log(\lambda)$, increasing to the right. The **strongest** penalty is on the **right**, where all coefficients are close to 0; the weakest is on the left, close to OLS.
-- The y axis shows each coefficient (on the original scale of its predictor); the number at the left end of each line is its column in `X` (1 = `cyl6`, 2 = `cyl8`, and so on).
-- With ridge no line reaches 0 exactly before the far right; correlated predictors move together.
+- The x axis is $-\log(\lambda)$, so $\lambda$ **decreases** from left to right. The **strongest** penalty is on the **left**, where all coefficients are close to 0; the weakest is on the right, close to OLS.
+- The y axis shows each coefficient (on the original scale of its predictor); the number at the right end of each line is its column in `X` (1 = `cyl6`, 2 = `cyl8`, and so on).
+- With ridge no coefficient is exactly 0, not even at the far left; correlated predictors move together.
+- **Check the axis label.** Before mid-2025 the same command drew the path against $+\log(\lambda)$, i.e. mirrored. Many books and web pages still show that version.
 :::
 
 Which $\lambda$ should we use? The one that predicts new data best — estimated by cross-validation.
@@ -250,7 +251,7 @@ Which $\lambda$ should we use? The one that predicts new data best — estimated
 
 ```{r}
 #| label: fig-cv-ridge
-#| fig-cap: "Cross-validated mean squared error of ridge regression as a function of log(lambda), with ±1 standard error bars. The two dotted lines mark lambda.min (left) and lambda.1se (right)."
+#| fig-cap: "Cross-validated mean squared error of ridge regression as a function of minus log(lambda), with ±1 standard error bars. The two dotted lines mark lambda.1se (left, stronger penalty) and lambda.min (right)."
 set.seed(123)
 cv_ridge <- cv.glmnet(X, y, alpha = 0)
 plot(cv_ridge)
@@ -274,14 +275,14 @@ cbind(min = coef(cv_ridge, s = "lambda.min")[, 1],
 
 Overall the coefficients at `lambda.1se` are pulled further towards zero than at `lambda.min`, and both sets are more moderate than OLS. Look at `cyl8`: OLS estimates `r round(coef(m_ols)["cyl8"], 2)` — eight-cylinder cars more economical than four-cylinder ones of the same weight and power, an artefact of collinearity — while ridge at `lambda.1se` gives `r round(coef(cv_ridge, s = "lambda.1se")["cyl8", 1], 2)`.
 
-We can mark the chosen $\lambda$ on the coefficient path. The path is drawn against $\log(\lambda)$, so the vertical line must be at **`log(lambda)`**:
+We can mark the chosen $\lambda$ on the coefficient path. The path is drawn against $-\log(\lambda)$, so the vertical line must be at **`-log(lambda)`**:
 
 ```{r}
 #| label: fig-ridge-path-line
 #| fig-cap: "Ridge coefficient paths with lambda.min (dashed) and lambda.1se (dotted)."
 plot(fit_ridge, xvar = "lambda")
-abline(v = log(cv_ridge$lambda.min), lty = 2)
-abline(v = log(cv_ridge$lambda.1se), lty = 3)
+abline(v = -log(cv_ridge$lambda.min), lty = 2)
+abline(v = -log(cv_ridge$lambda.1se), lty = 3)
 ```
 
 ## 7. The lasso: shrinkage and selection
@@ -290,7 +291,7 @@ abline(v = log(cv_ridge$lambda.1se), lty = 3)
 
 ```{r}
 #| label: fig-lasso-path
-#| fig-cap: "Lasso coefficient paths. Moving from right (strong penalty) to left, predictors enter the model one at a time; the numbers on top count the non-zero coefficients."
+#| fig-cap: "Lasso coefficient paths. Moving from left (strong penalty) to right, predictors enter the model one at a time; the numbers on top count the non-zero coefficients."
 fit_lasso <- glmnet(X, y, alpha = 1)
 plot(fit_lasso, xvar = "lambda", label = TRUE)
 ```
@@ -350,7 +351,7 @@ tibble(
 
 ### Does penalization beat OLS here?
 
-The old way to answer this — one train/test split with 8 test cars — gives an answer that depends mostly on *which* 8 cars were drawn ([Model selection](40-model-selection.qmd), Section 6). Instead we use **repeated 5-fold cross-validation**. Because `cv.glmnet()` itself uses cross-validation to choose $\lambda$, it must run **inside** each training fold (nested CV): the held-out fold must play no part in choosing $\lambda$.
+The simplest way to answer this — one train/test split with 8 test cars — gives an answer that depends mostly on *which* 8 cars were drawn ([Model selection](40-model-selection.qmd), Section 6). Instead we use **repeated 5-fold cross-validation**. Because `cv.glmnet()` itself uses cross-validation to choose $\lambda$, it must run **inside** each training fold (nested CV): the held-out fold must play no part in choosing $\lambda$.
 
 ```{r}
 #| label: nested-cv
@@ -538,7 +539,7 @@ These coefficients are on the **standardised** scale (because of `step_normalize
 ## Common pitfalls
 
 1. **Calling `lambda.min` the parsimonious choice.** It is the other way round: `lambda.1se` has the *larger* penalty, the smaller coefficients and (for the lasso) fewer predictors.
-2. **Drawing the chosen $\lambda$ in the wrong place.** `plot(fit, xvar = "lambda")` uses $\log(\lambda)$ on the x axis, so the line is `abline(v = log(cv$lambda.1se))`, not `-log(...)`.
+2. **Drawing the chosen $\lambda$ in the wrong place.** `plot(fit, xvar = "lambda")` uses $-\log(\lambda)$ on the x axis in current versions of glmnet, so the line is `abline(v = -log(cv$lambda.1se))`. Older versions used $+\log(\lambda)$: read the axis label before you add anything to the plot.
 3. **Including all levels of a factor plus an intercept** (`model.matrix(y ~ . - 1)`). Use `model.matrix(y ~ ., data)[, -1]` or `step_dummy()`.
 4. **Not standardising** when you fit penalties outside glmnet (or turning off `standardize`). The penalty would then depend on the units of measurement.
 5. **Judging the model on one tiny test set** or choosing $\lambda$ with the data used to evaluate it. Use (repeated, nested) cross-validation.
@@ -596,19 +597,19 @@ With only 32 cars, `lambda.1se` moves noticeably from seed to seed, and so can t
 
 ```r
 plot(fit_lasso, xvar = "lambda")
-abline(v = -log(cv_lasso$lambda.min), col = "red")
+abline(v = log(cv_lasso$lambda.min), col = "red")
 ```
 
 and writes: *"I use `lambda.min` because it gives the most parsimonious model."* Find the two errors.
 
 ::: {.callout-tip collapse="true"}
 ## Solution
-1. The x axis is $\log(\lambda)$, so the line must be at `log(cv_lasso$lambda.min)`. Because $\lambda < 1$ here, $\log(\lambda)$ is negative and $-\log(\lambda)$ is positive: the red line ends up on the wrong side of the plot, at a value of $\lambda$ that was never chosen.
+1. The x axis is $-\log(\lambda)$ (read its label), so the line must be at `-log(cv_lasso$lambda.min)`. Because $\lambda < 1$ here, $\log(\lambda)$ is negative and $-\log(\lambda)$ is positive: the red line falls beyond the left edge of the plot or on the strong-penalty side, far from the $\lambda$ that was chosen. (The student's code was right for glmnet versions before mid-2025, which drew $+\log(\lambda)$.)
 2. `lambda.min` is the **least** regularised of the two standard choices. The parsimonious one is `lambda.1se`.
 
 ```r
 plot(fit_lasso, xvar = "lambda")
-abline(v = log(cv_lasso$lambda.1se), col = "red")
+abline(v = -log(cv_lasso$lambda.1se), col = "red")
 ```
 :::
 :::
@@ -697,7 +698,7 @@ As $\lambda$ grows the **variance** falls steadily (from about 1.5 at $\lambda =
 |---|---|
 | `model.matrix(y ~ ., data)[, -1]` | numeric design matrix with $k-1$ dummies per factor |
 | `glmnet(X, y, alpha = 0 / 1 / 0.5)` | ridge / lasso / elastic net path over many $\lambda$ |
-| `plot(fit, xvar = "lambda")`, `abline(v = log(lambda))` | coefficient paths against $\log\lambda$ |
+| `plot(fit, xvar = "lambda")`, `abline(v = -log(lambda))` | coefficient paths against $-\log\lambda$ |
 | `cv.glmnet(X, y, alpha, foldid = )` | CV error over the $\lambda$ path |
 | `lambda.min`, `lambda.1se` | best CV error; most regularised within 1 SE (simpler, more stable) |
 | `coef(cv, s = "lambda.1se")`, `predict(cv, newx, s = )` | coefficients and predictions at a chosen $\lambda$ |

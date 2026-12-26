@@ -345,7 +345,7 @@ On the raw scale, the distances are essentially differences in body mass: a diff
 
 ## 6. A correct validation split
 
-The old version of this lesson created a train / validation / test split by hand like this:
+It is tempting to build a train / validation / test split by hand like this:
 
 ```{r}
 #| label: split-bug

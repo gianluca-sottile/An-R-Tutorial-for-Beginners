@@ -184,13 +184,13 @@ When the longer length is **not a multiple** of the shorter, R warns you:
 1:5 + c(10, 20)
 ```
 
-But when it **is** a multiple, there is **no warning at all**. This is how a silent bug was born in an older version of this very course. The goal was to rescale a vector to the interval [0, 1] with the formula
+But when it **is** a multiple, there is **no warning at all**. This is how silent bugs are born. Suppose the goal is to rescale a vector to the interval [0, 1] with the formula
 
 $$
 x_{\text{scaled}} = \frac{x - \min(x)}{\max(x) - \min(x)} .
 $$
 
-and this was the code:
+and this is the code:
 
 ```{r}
 #| label: normalize-bug

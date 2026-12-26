@@ -142,7 +142,7 @@ where $T_m$ is the $m$-th stump, $M$ the number of trees and $\nu$ the **learnin
 boost_01 <- boost_stumps(train$x, train$y, n_trees = 200, learn_rate = 0.1)
 x_grid <- seq(0, 1, length.out = 400)
 steps <- do.call(rbind, lapply(c(1, 5, 25, 200), \(m) {
-  data.frame(trees = paste(m, "trees"), x = x_grid,
+  data.frame(trees = paste(m, if (m == 1) "tree" else "trees"), x = x_grid,
              pred = predict_boost(boost_01, x_grid, n_trees = m))
 }))
 steps$trees <- factor(steps$trees, levels = unique(steps$trees))
@@ -272,7 +272,7 @@ Each new tree is fitted to the pseudo-residuals, so boosting is **gradient desce
 | Squared error ($y$ numeric) | $\tfrac12 (y - F)^2$ | $y - F$ — the ordinary residual |
 | Log-loss ($y \in \{0,1\}$, $p = 1/(1+e^{-F})$) | $-[y \log p + (1-y)\log(1-p)]$ | $y - p$ — observed minus predicted probability |
 
-(The old version of this lesson wrote the pseudo-residual as minus the loss itself, $-L(y_i, F)$, forgetting the derivative: that quantity is always negative and does not point in a useful direction.)
+(A common slip is to write the pseudo-residual as minus the loss itself, $-L(y_i, F)$, forgetting the derivative: that quantity is never positive and does not point in a useful direction.)
 
 We can check the log-loss row numerically, approximating the derivative with a small finite difference:
 
@@ -367,7 +367,7 @@ xgb_rec <- recipe(survived ~ ., data = titanic_train) |>
   step_dummy(all_nominal_predictors())
 ```
 
-Unlike the old version of this lesson, we do not include both `fare` and a log-transformed copy of it (for trees they carry exactly the same information), and we do not invent an indicator "age < 18" and call it an interaction: trees of depth ≥ 2 find interactions by themselves.
+There is no point in including both `fare` and a log-transformed copy of it (for trees they carry exactly the same information), or in adding an indicator "age < 18" and calling it an interaction: trees of depth ≥ 2 find interactions by themselves.
 
 ### Model specification and tuning
 
@@ -573,7 +573,7 @@ With patience 5, training stops early at a local minimum (about 83 trees); patie
 :::
 
 ::: {.exercise}
-[★★]{.stars} **Exercise 3 — debug the old lesson.** The old version of this lesson wrote the pseudo-residuals as $r_{im} = -L(y_i, F_{m-1}(x_i))$, and its "hyperparameter grid search" was
+[★★]{.stars} **Exercise 3 — debug.** A set of course notes defines the pseudo-residuals as $r_{im} = -L(y_i, F_{m-1}(x_i))$, and its "hyperparameter grid search" is
 
 ```r
 param_grid <- expand.grid(max_depth = c(3, 4, 5), eta = c(0.05, 0.1, 0.15))

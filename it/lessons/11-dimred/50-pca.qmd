@@ -192,6 +192,7 @@ ggplot(eig_iris, aes(pc, eigen)) +
   geom_line(aes(group = 1), linewidth = 0.8) +
   geom_point(size = 2) +
   geom_text(aes(label = paste0(round(cum_pc), "%")), vjust = -0.8) +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.12))) +
   geom_hline(yintercept = 1, linetype = "dashed") +
   labs(x = NULL, y = "Autovalore (varianza della PC)")
 ```
@@ -325,7 +326,9 @@ ggplot(scores_std, aes(PC1, PC2)) +
   geom_point(aes(colour = species), alpha = 0.5) +
   geom_segment(data = arrows, aes(x = 0, y = 0, xend = 2 * PC1,
                yend = 2 * PC2), arrow = arrow(length = unit(0.2, "cm"))) +
-  geom_text(data = arrows, aes(2.3 * PC1, 2.3 * PC2, label = variable)) +
+  geom_text(data = arrows, aes(2.1 * PC1, 2.1 * PC2, label = variable),
+            hjust = c(0, 1, 0, 0), vjust = c(1.2, 0.5, -0.4, 1.2)) +
+  coord_cartesian(xlim = c(-2, 3.2)) +
   labs(x = "PC1 (punteggi standardizzati)", y = "PC2 (punteggi standardizzati)",
        colour = "Specie")
 ```

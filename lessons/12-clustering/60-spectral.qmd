@@ -213,7 +213,7 @@ scale_res |> select(-cl) |> mutate(across(everything(), \(v) signif(v, 2)))
 
 ### Do not choose s with the silhouette
 
-It is tempting to try many values of $s$ and keep the one with the best average silhouette, as the old version of this lesson did. Look at what happens:
+It is tempting to try many values of $s$ and keep the one with the best average silhouette. Look at what happens:
 
 ```{r}
 #| label: silhouette-trap

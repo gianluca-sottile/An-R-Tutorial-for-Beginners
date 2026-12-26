@@ -88,7 +88,7 @@ $$
 #| label: fig-poisson-dist
 #| fig-cap: "Poisson distributions with mean 1, 4 and 10. As the mean grows, the distribution moves right, becomes more symmetric and more spread out."
 tidyr::expand_grid(mu = c(1, 4, 10), y = 0:20) |>
-  mutate(prob = dpois(y, mu), mu = paste("mean =", mu)) |>
+  mutate(prob = dpois(y, mu), mu = factor(paste("mean =", mu), levels = paste("mean =", c(1, 4, 10)))) |>
   ggplot(aes(y, prob)) +
   geom_col(width = 0.8) +
   facet_wrap(~ mu) +

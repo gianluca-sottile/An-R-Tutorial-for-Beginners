@@ -176,6 +176,8 @@ ggplot(ca_map, aes(dim1, dim2, colour = type, shape = type)) +
   geom_vline(xintercept = 0, colour = "grey70") +
   geom_point(size = 3) +
   geom_text(aes(label = label), vjust = -0.9, show.legend = FALSE) +
+  scale_x_continuous(expand = expansion(mult = 0.12)) +
+  scale_y_continuous(expand = expansion(mult = 0.15)) +
   coord_equal() +
   labs(x = paste0("Dimensione 1 (", pct[1], "%)"),
        y = paste0("Dimensione 2 (", pct[2], "%)"),
@@ -241,7 +243,7 @@ Evita di leggere i quadranti come categorie ("quadrante I = …"): i segni degli
 Due diagnostiche ti aiutano a decidere quali punti guidano una dimensione e quali punti sono mostrati fedelmente.
 
 - Il **contributo** di una riga a una dimensione è la quota di inerzia di quella dimensione dovuta alla riga: $\text{massa} \times (\text{coordinata standard})^2$. I contributi a ciascuna dimensione sommano a 1.
-- La **qualità** della rappresentazione di una riga su una dimensione (**cos²**) è la quota dell'inerzia propria della riga che la dimensione mostra: $(\text{coordinata principale})^2 / (\text{distanza chi-quadrato dal centroide})^2$. Sommata sulle dimensioni 1 e 2 dice quanto bene il punto è rappresentato sulla mappa (1 = perfettamente).
+- La **qualità** della rappresentazione di una riga su una dimensione (**cos²**) è la quota dell'inerzia propria della riga che la dimensione mostra: $f_{ik}^2 / d_i^2$, dove $f_{ik}$ è la coordinata principale della riga $i$ sulla dimensione $k$ e $d_i$ è la distanza chi-quadrato della riga $i$ dal centroide. Sommata sulle dimensioni 1 e 2 dice quanto bene il punto è rappresentato sulla mappa (1 = perfettamente).
 
 ```{r}
 #| label: ctr-cos2

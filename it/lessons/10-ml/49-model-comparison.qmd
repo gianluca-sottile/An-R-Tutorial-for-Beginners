@@ -178,6 +178,7 @@ autoplot(all_res, rank_metric = "roc_auc", metric = "roc_auc",
          select_best = TRUE) +
   geom_text(aes(y = mean - 0.02, label = wflow_id), angle = 90, hjust = 1) +
   expand_limits(y = 0.65) +
+  scale_x_continuous(expand = expansion(add = 0.5)) +
   theme(legend.position = "none")
 ```
 

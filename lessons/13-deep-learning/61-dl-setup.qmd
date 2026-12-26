@@ -267,7 +267,7 @@ Even with a seed, results can differ slightly between computers, library version
 
 ## 9. How this site freezes deep-learning results
 
-The course website is built automatically by **GitHub Actions** (a free computer in the cloud that runs `quarto render` every time the repository changes). Installing Python, TensorFlow and downloading image datasets on that machine at every change would be slow and fragile. The old version of the course worked around this by publishing these lessons as huge static HTML files with no source code. The new solution uses a Quarto feature called **freeze**.
+The course website is built automatically by **GitHub Actions** (a free computer in the cloud that runs `quarto render` every time the repository changes). Installing Python, TensorFlow and downloading image datasets on that machine at every change would be slow and fragile. The solution is a Quarto feature called **freeze**.
 
 **The idea.** When Quarto executes a document, it stores the results (printed output and figures) in a folder called `_freeze/`. If that folder is committed to git, any later *project* render can **reuse the stored results instead of running the code**. Each deep-learning lesson has, in its front matter,
 

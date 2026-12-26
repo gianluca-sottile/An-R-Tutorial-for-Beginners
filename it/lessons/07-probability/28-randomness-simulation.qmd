@@ -303,7 +303,7 @@ C <- d2 %% 2 == 0
 c(simulata = mean(!A), esatta = 1 - 1/6)
 ```
 
-La regola del complementare è spesso la via più facile. *Qual è la probabilità di ottenere almeno un sei in quattro lanci?* Direttamente, i casi sono molti (un sei, due sei, …); passando per il complementare, è $1 - P(\text{nessun sei in quattro lanci}) = 1 - (5/6)^4 = `r round(1 - (5/6)^4, 4)`$.
+La regola del complementare è spesso la via più facile. *Qual è la probabilità di ottenere almeno un sei in quattro lanci?* Direttamente, i casi sono molti (un sei, due sei, …); passando per il complementare, è $1 - P(\text{nessun sei}) = 1 - (5/6)^4 = `r round(1 - (5/6)^4, 4)`$.
 
 **Regola dell'addizione.** $P(A \text{ o } B) = P(A) + P(B) - P(A \text{ e } B)$. Sottraiamo la sovrapposizione per non contarla due volte.
 

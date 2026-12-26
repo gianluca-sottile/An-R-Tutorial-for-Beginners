@@ -5,6 +5,11 @@ description: "Un corso libero e gratuito che ti accompagna dalla prima riga di c
 toc: false
 sidebar: false
 page-layout: article
+body-classes: home-page
+format:
+  live-html:
+    grid:
+      body-width: 1080px
 title-block-banner: false
 ---
 
@@ -15,7 +20,8 @@ title-block-banner: false
 </style>
 
 <section class="hero">
-  <div class="eyebrow">From Data to Models with R · Gratuito · Aperto · Interattivo</div>
+  <div class="hero-text">
+  <div class="eyebrow">Gratuito · Aperto · Interattivo</div>
   <h1>Impara R e la Statistica,<br>un passo alla volta.</h1>
   <p class="lead">
     Un corso universitario completo che ti accompagna dalla prima riga di codice R
@@ -27,7 +33,11 @@ title-block-banner: false
     <a class="ghost" href="learning-path.html">Guarda il percorso</a>
     <a class="ghost" href="lessons/01-foundations/01-what-is-r.html">Vai alla lezione 1</a>
   </div>
-  <div class="code-deco" aria-hidden="true">x |&gt; mean()</div>
+  </div>
+  <figure class="hero-figure">
+    <img src="../images/hero-penguins.svg" width="420" height="300" alt="Diagramma di dispersione della massa corporea rispetto alla lunghezza della pinna per tre specie di pinguini, con la retta di regressione e la sua banda di previsione">
+    <figcaption>342 pinguini, tre specie, una retta. Alla lezione 38 saprai stimarla, leggerla e metterla in discussione.</figcaption>
+  </figure>
 </section>
 
 <div class="stats">

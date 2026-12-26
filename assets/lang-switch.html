@@ -3,12 +3,18 @@
     border: 1px solid var(--rt-line, #e5e7eb); border-radius: 999px; margin: 0 .5rem; }
   .lang-switch a { display: inline-flex; align-items: center; gap: .35rem;
     padding: .2rem .6rem; border-radius: 999px; font-size: .82rem; font-weight: 600;
-    text-decoration: none; color: inherit; opacity: .7; line-height: 1.2; }
+    text-decoration: none; color: inherit; opacity: .8; line-height: 1.2; min-height: 28px; }
   .lang-switch a:hover { opacity: 1; }
-  .lang-switch a.active { background: var(--rt-primary, #2160B8); color: #fff; opacity: 1; }
+  .lang-switch a.active { background: var(--rt-primary, #2160B8); color: var(--rt-on-primary, #fff); opacity: 1; }
   .lang-switch svg { width: 18px; height: 12px; border-radius: 2px;
     box-shadow: 0 0 0 1px rgba(0,0,0,.12); flex: none; }
-  @media (max-width: 991px) { .lang-switch { margin: .5rem 0; } }
+  .quarto-navbar-tools { display: flex; align-items: center; }
+  /* on phones: always visible in the top bar, letters only */
+  @media (max-width: 767px) {
+    .lang-switch { margin: 0; }
+    .lang-switch svg { display: none; }
+    .lang-switch a { padding: .2rem .42rem; }
+  }
 </style>
 <script>
 /* Language switch EN <-> IT ---------------------------------------------------
@@ -38,7 +44,8 @@
                                     : new URL('it/index.html', root).href;
 
   document.addEventListener('DOMContentLoaded', function () {
-    // 1. build the switch and put it at the start of the right-hand navbar
+    // 1. build the switch and put it in the navbar tools, which stay visible
+    //    on phones (the rest of the navbar collapses into the menu)
     var box = document.createElement('div');
     box.className = 'lang-switch';
     box.setAttribute('role', 'group');
@@ -46,14 +53,39 @@
     box.innerHTML =
       '<a href="' + enUrl + here.hash + '" lang="en" title="English"' + (isIt ? '' : ' class="active" aria-current="true"') + '>' + FLAG_GB + 'EN</a>' +
       '<a href="' + itUrl + (TRANSLATED.test(page) ? here.hash : '') + '" lang="it" title="Italiano"' + (isIt ? ' class="active" aria-current="true"' : '') + '>' + FLAG_IT + 'IT</a>';
-    var right = document.querySelector('#quarto-header .navbar-nav.ms-auto') ||
-                document.querySelector('#quarto-header .quarto-navbar-tools');
-    if (right) {
-      var li = document.createElement('li');
-      li.className = 'nav-item d-flex align-items-center';
-      li.appendChild(box);
-      right.insertBefore(li, right.firstChild);
+    var tools = document.querySelector('#quarto-header .quarto-navbar-tools');
+    if (tools) tools.insertBefore(box, tools.firstChild);
+
+    // tell search engines about the two versions of the page
+    if (TRANSLATED.test(page)) {
+      [['en', enUrl], ['it', itUrl]].forEach(function (p) {
+        var l = document.createElement('link');
+        l.rel = 'alternate'; l.hreflang = p[0]; l.href = p[1];
+        document.head.appendChild(l);
+      });
     }
+
+    // figures without a written description: use their caption as alt text
+    document.querySelectorAll('main figure img:not([alt]), main .cell-output-display img:not([alt])').forEach(function (i) {
+      var f = i.closest('figure, .quarto-float, .quarto-layout-panel');
+      var outer = f && f.parentElement && f.parentElement.closest('figure, .quarto-layout-panel');
+      var cap = (f && f.querySelector('figcaption')) || (outer && outer.querySelector('figcaption'));
+      i.alt = cap ? cap.textContent.trim() : '';
+    });
+
+    // every table scrolls inside its own box (see .table-scroll in custom.css)
+    document.querySelectorAll('main table').forEach(function (t) {
+      if (t.closest('.table-scroll')) return;
+      var w = document.createElement('div');
+      w.className = 'table-scroll';
+      t.parentNode.insertBefore(w, t);
+      w.appendChild(t);
+      if (w.scrollWidth > w.clientWidth + 1) {        // reachable by keyboard
+        w.tabIndex = 0;
+        w.setAttribute('role', 'region');
+        w.setAttribute('aria-label', isIt ? 'Tabella scorrevole' : 'Scrollable table');
+      }
+    });
     try { localStorage.setItem('course-lang', isIt ? 'it' : 'en'); } catch (e) {}
 
     if (!isIt) return;
@@ -66,6 +98,17 @@
     document.querySelectorAll('#quarto-header .menu-text').forEach(function (el) {
       var t = el.textContent.trim();
       if (labels[t]) el.textContent = labels[t];
+    });
+
+    // ... the footer ...
+    var foot = [
+      ['.nav-footer-left', 'University of Palermo', 'Università degli Studi di Palermo'],
+      ['.nav-footer-center', 'Content licensed under', 'Contenuti con licenza'],
+      ['.nav-footer-right', 'Built with', 'Realizzato con']
+    ];
+    foot.forEach(function (f) {
+      var el = document.querySelector(f[0]);
+      if (el) el.innerHTML = el.innerHTML.replace(f[1], f[2]);
     });
 
     // ... and point navbar links (and logo/title) to the Italian pages

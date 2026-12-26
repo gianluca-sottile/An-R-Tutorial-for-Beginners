@@ -26,7 +26,7 @@ core <- c(
   "broom", "car", "lmtest", "sandwich", "marginaleffects", "MASS", "pscl",
   # machine learning (tidymodels)
   "tidymodels", "glmnet", "rpart", "rpart.plot", "ranger", "xgboost",
-  "kernlab", "finetune", "class", "embed",
+  "kernlab", "kknn", "finetune", "class", "embed",
   # multivariate & clustering
   "psych", "psychTools", "GPArotation", "ca", "FactoMineR", "cluster", "mclust", "dbscan",
   "Rtsne", "uwot"

@@ -10,6 +10,7 @@ project:
   resources:
     - data/
     - images/
+    - assets/fonts/
 
 execute:
   freeze: auto        # re-run code only when a source file changes (see setup.qmd)
@@ -20,7 +21,7 @@ knitr:
   opts_chunk:
     fig.align: center
     fig.width: 7
-    fig.asp: 0.618
+    fig.height: 4.33     # not fig.asp: it would silently override `fig-height`
     out.width: "85%"
     dev: ragg_png
     comment: "#>"
@@ -303,7 +304,8 @@ format:
     toc-location: right
     number-sections: false
     code-copy: true
-    code-overflow: wrap
+    code-overflow: scroll
+    lightbox: auto
     code-link: true
     code-tools:
       source: repo

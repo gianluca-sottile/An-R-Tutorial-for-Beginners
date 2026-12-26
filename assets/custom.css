@@ -3,6 +3,48 @@
    defined in theme-light.scss / theme-dark.scss)
    ========================================================================== */
 
+/* ---------- Fonts (self-hosted, SIL OFL) ---------- */
+@font-face {
+  font-family: "Inter Variable"; font-style: normal; font-weight: 100 900; font-display: swap;
+  src: url("fonts/inter-latin-ext-wght-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+1E00-1E9F, U+20A0-20AB, U+20AD-20C0, U+2C60-2C7F;
+}
+@font-face {
+  font-family: "Inter Variable"; font-style: normal; font-weight: 100 900; font-display: swap;
+  src: url("fonts/inter-latin-wght-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215;
+}
+@font-face {
+  font-family: "Inter Variable"; font-style: italic; font-weight: 100 900; font-display: swap;
+  src: url("fonts/inter-latin-wght-italic.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215;
+}
+@font-face {
+  font-family: "JetBrains Mono Variable"; font-style: normal; font-weight: 100 800; font-display: swap;
+  src: url("fonts/jetbrains-mono-latin-ext-wght-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+1E00-1E9F, U+20A0-20AB, U+20AD-20C0, U+2C60-2C7F;
+}
+@font-face {
+  font-family: "JetBrains Mono Variable"; font-style: normal; font-weight: 100 800; font-display: swap;
+  src: url("fonts/jetbrains-mono-latin-wght-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215;
+}
+@font-face {
+  font-family: "Fraunces Variable"; font-style: normal; font-weight: 100 900; font-display: swap;
+  src: url("fonts/fraunces-latin-ext-wght-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+1E00-1E9F, U+20A0-20AB, U+20AD-20C0, U+2C60-2C7F;
+}
+@font-face {
+  font-family: "Fraunces Variable"; font-style: normal; font-weight: 100 900; font-display: swap;
+  src: url("fonts/fraunces-latin-wght-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215;
+}
+
+/* ---------- Fixed level colours: white text on them passes WCAG AA ---------- */
+:root {
+  --lv-1: #0B7568; --lv-2: #2160B8; --lv-3: #7040CF; --lv-4: #B8431F;
+}
+
 /* ---------- Typography ---------- */
 h1, h2, h3, h4 { letter-spacing: -0.015em; }
 h1.title, .quarto-title h1 { font-weight: 800; letter-spacing: -0.03em; }
@@ -13,12 +55,13 @@ h2 {
 }
 .quarto-title .subtitle { color: var(--rt-muted); font-weight: 500; }
 p, li { text-wrap: pretty; }
-.display-serif { font-family: "Fraunces", Georgia, serif; font-weight: 700; }
+.display-serif { font-family: "Fraunces Variable", Georgia, serif; font-weight: 700; }
 
 /* ---------- Navbar ---------- */
 .navbar { border-bottom: 1px solid var(--rt-line); box-shadow: none; }
 .navbar-brand .navbar-title { font-weight: 800; letter-spacing: -0.02em; }
 .navbar .nav-link { font-weight: 500; }
+.navbar .navbar-logo { width: 30px; height: 30px; max-height: none; }
 
 /* ---------- Sidebar ---------- */
 .sidebar-item-section > .sidebar-item-container .sidebar-item-text { font-weight: 700; }
@@ -26,28 +69,38 @@ p, li { text-wrap: pretty; }
 .sidebar-link.active { font-weight: 600; }
 
 /* ---------- Code ---------- */
+/* No ligatures: beginners must see the characters they have to type
+   (`<-`, `|>`, `==`), not arrows and triangles. */
+pre, code, kbd, samp, .sourceCode, .cm-editor, .cm-content {
+  font-variant-ligatures: none; font-feature-settings: "calt" 0, "liga" 0;
+}
+.code-copy-button { background: var(--rt-paper) !important; border-radius: .4rem; }
 div.sourceCode, pre.sourceCode { border-radius: .6rem; }
 pre > code.sourceCode { font-size: .86em; }
 .cell-output pre { border-radius: .5rem; font-size: .84em; opacity: .95; }
 
 /* ---------- Lesson meta strip ---------- */
-.lesson-meta {
-  display: flex; flex-wrap: wrap; gap: .5rem;
-  margin: .25rem 0 1.5rem 0;
+.lesson-meta, .lesson-meta > p {
+  display: flex; flex-wrap: wrap; gap: .5rem; align-items: flex-start;
 }
+.lesson-meta { margin: .5rem 0 1.5rem 0; }
+.lesson-meta > p { margin: 0; }
+/* inline text inside each chip, so that long lists of prerequisites wrap */
 .lesson-meta span {
-  display: inline-flex; align-items: center; gap: .35rem;
-  padding: .2rem .7rem; border-radius: 999px;
-  font-size: .82rem; font-weight: 600;
+  display: block; max-width: 100%; padding: .22rem .75rem; border-radius: 1rem;
+  font-size: .82rem; line-height: 1.5; font-weight: 600;
   border: 1px solid var(--rt-line); background: var(--rt-card); color: var(--rt-muted);
 }
-.lesson-meta .level-1 { color: #fff; background: var(--rt-teal);  border-color: transparent; }
-.lesson-meta .level-2 { color: #fff; background: var(--rt-primary); border-color: transparent; }
-.lesson-meta .level-3 { color: #fff; background: #7C4DDB; border-color: transparent; }
-.lesson-meta .level-4 { color: #fff; background: var(--rt-coral); border-color: transparent; }
+.lesson-meta [class*="level-"] { color: #fff; border-color: transparent; }
+.lesson-meta .level-1 { background: var(--lv-1); }
+.lesson-meta .level-2 { background: var(--lv-2); }
+.lesson-meta .level-3 { background: var(--lv-3); }
+.lesson-meta .level-4 { background: var(--lv-4); }
 
 /* ---------- Callout flavours used by the lesson template ---------- */
 .callout { border-radius: .7rem !important; border-left-width: 5px !important; }
+/* align boxes and code with the text instead of hanging out to the left */
+main .callout.callout, main div.sourceCode.sourceCode { margin-left: 0; }
 .callout.objectives  { border-left-color: var(--rt-teal) !important; }
 .callout.objectives .callout-header { background: color-mix(in srgb, var(--rt-teal) 12%, transparent) !important; }
 .callout.read-output { border-left-color: var(--rt-primary) !important; }
@@ -62,9 +115,11 @@ pre > code.sourceCode { font-size: .86em; }
   background: var(--rt-card);
 }
 .exercise > p:first-child { margin-top: 0; }
-.stars { color: var(--rt-amber); letter-spacing: .1em; font-weight: 700; }
+.stars { color: color-mix(in srgb, var(--rt-amber) 70%, var(--rt-ink)); letter-spacing: .1em; font-weight: 700; }
 
 /* quarto-live editor polish */
+#exercise-loading-indicator { max-width: 100vw; font-size: .8rem; }
+#exercise-loading-indicator, #exercise-loading-indicator .d-flex, .exercise-loading-indicator { flex-wrap: wrap; min-width: 0; }
 .exercise-editor, .quarto-live-editor, .cm-editor { border-radius: .6rem; }
 
 /* ---------- Home page ---------- */
@@ -80,28 +135,31 @@ pre > code.sourceCode { font-size: .86em; }
   overflow: hidden;
 }
 .hero h1 {
-  font-family: "Fraunces", Georgia, serif;
-  font-size: clamp(2.2rem, 5vw, 3.4rem); line-height: 1.08;
+  font-family: "Fraunces Variable", Georgia, serif;
+  font-size: clamp(2.1rem, 4.2vw, 2.9rem); line-height: 1.08;
   margin: .4rem 0 1rem 0; border: none;
 }
 .hero .eyebrow {
   text-transform: uppercase; letter-spacing: .14em; font-size: .78rem;
-  font-weight: 700; color: var(--rt-coral);
+  font-weight: 700; color: var(--rt-coral-text);
 }
-.hero .lead { font-size: 1.18rem; color: var(--rt-muted); max-width: 40rem; }
+.hero .lead { font-weight: 400; font-size: 1.12rem; color: var(--rt-muted); max-width: 40rem; }
 .hero .cta { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1.6rem; }
 .hero .cta a {
   text-decoration: none; font-weight: 700; padding: .7rem 1.25rem;
   border-radius: .7rem; border: 1px solid var(--rt-primary);
 }
-.hero .cta a.primary { background: var(--rt-primary); color: #fff; }
+.hero .cta a.primary { background: var(--rt-primary); color: var(--rt-on-primary); }
 .hero .cta a.ghost   { color: var(--rt-primary); background: transparent; }
 .hero .cta a:hover   { filter: brightness(1.08); transform: translateY(-1px); }
-.hero .code-deco {
-  position: absolute; right: -10px; bottom: -14px; opacity: .10;
-  font-family: "JetBrains Mono", monospace; font-size: 5.5rem; font-weight: 600;
-  white-space: nowrap; pointer-events: none; user-select: none;
+.hero .hero-figure { margin: 0; }
+.hero .hero-figure img { display: block; width: 100%; height: auto; }
+.hero .hero-figure figcaption { color: var(--rt-muted); font-size: .8rem; line-height: 1.45; }
+@media (min-width: 900px) {
+  .hero { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 2.5rem; align-items: center; }
 }
+/* the home page is wider than a lesson: keep running text readable */
+.home-page main > section > p, .home-page main > section > ul { max-width: 46rem; }
 
 .stats {
   display: grid; grid-template-columns: repeat(4, 1fr);
@@ -115,7 +173,7 @@ pre > code.sourceCode { font-size: .86em; }
 .stats span { color: var(--rt-muted); font-size: .9rem; }
 
 .level-grid {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr));
   gap: 1rem; margin: 1rem 0 2.5rem 0;
 }
 .level-card {
@@ -128,17 +186,18 @@ pre > code.sourceCode { font-size: .86em; }
   display: inline-block; font-size: .75rem; font-weight: 800; letter-spacing: .12em;
   text-transform: uppercase; padding: .15rem .55rem; border-radius: 999px; color: #fff;
 }
-.level-card.l1 .num { background: var(--rt-teal); }
-.level-card.l2 .num { background: var(--rt-primary); }
-.level-card.l3 .num { background: #7C4DDB; }
-.level-card.l4 .num { background: var(--rt-coral); }
+.level-card.l1 .num { background: var(--lv-1); }
+.level-card.l2 .num { background: var(--lv-2); }
+.level-card.l3 .num { background: var(--lv-3); }
+.level-card.l4 .num { background: var(--lv-4); }
 .level-card h3 { margin: .6rem 0 .4rem 0; font-size: 1.2rem; }
 .level-card p { color: var(--rt-muted); font-size: .95rem; margin-bottom: .6rem; }
-.level-card a.stretched { position: absolute; inset: 0; }
+.level-card a.stretched { position: absolute; inset: 0; border-radius: 1rem; }
+.level-card:focus-within { outline: 3px solid var(--rt-primary); outline-offset: 2px; }
 
 .feature-grid {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 1.25rem; margin: 1rem 0 2rem 0;
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 1.25rem 2rem; margin: 1rem 0 2rem 0;
 }
 .feature-grid > div { padding: .25rem 0; }
 .feature-grid h4 { margin: .2rem 0 .3rem 0; font-size: 1.05rem; }
@@ -147,14 +206,83 @@ pre > code.sourceCode { font-size: .86em; }
 
 /* ---------- Tables ---------- */
 table { font-size: .93rem; }
+/* Wide content scrolls inside its own box; the page itself never does.
+   .table-scroll is added around every table by assets/lang-switch.html. */
+.table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; margin-bottom: 1rem; }
+.table-scroll > table { margin-bottom: 0; }
+.table-scroll:focus-visible { outline: 2px solid var(--rt-primary); outline-offset: 2px; }
+mjx-container[display="true"] { max-width: 100%; overflow-x: auto; overflow-y: hidden; padding: .2rem 0; }
+.cell-output pre { overflow-x: auto; }
+:not(pre) > code { white-space: pre-wrap !important; overflow-wrap: anywhere; }
+p a, li a { overflow-wrap: anywhere; }
+.callout-title-container { min-width: 0; }
 thead th { border-bottom-width: 2px !important; }
 
 /* ---------- Footer ---------- */
 .nav-footer { border-top: 1px solid var(--rt-line); font-size: .88rem; }
 
 /* ---------- Small screens ---------- */
-@media (max-width: 640px) {
-  .stats { grid-template-columns: repeat(2, 1fr); }
-  .hero { padding: 2.2rem 1.2rem 1.8rem 1.2rem; }
-  .hero .code-deco { display: none; }
+@media (max-width: 991px) {
+  /* breadcrumbs: wrap instead of widening the page */
+  .quarto-page-breadcrumbs, .quarto-page-breadcrumbs .breadcrumb { min-width: 0; flex-wrap: wrap; }
+  .quarto-page-breadcrumbs .breadcrumb-item { white-space: normal; overflow-wrap: anywhere; font-size: .82rem; }
+  /* the "view source" button squeezes the title; it is still in the page footer links */
+  .quarto-title-block .quarto-code-tools-source, .quarto-title-block .code-tools-button { display: none; }
+}
+@media (max-width: 767px) {
+  :root { font-size: 16px; }
+  h2 { margin-top: 2.2rem; }
+  h1.title, .quarto-title h1 { font-size: 1.75rem; hyphens: auto; }
+  .quarto-title .subtitle, .quarto-title p.subtitle { font-size: 1.12rem; line-height: 1.4; }
+
+  /* tables with three or more long columns: scroll sideways rather than
+     squeezing each column to one word per line */
+  .table-scroll > table:has(col:nth-child(3)) { min-width: 36rem; }
+  .table-scroll > table:has(col:nth-child(4)) { min-width: 44rem; }
+  .table-scroll > table:has(col:nth-child(6)) { min-width: 58rem; }
+  td, th { overflow-wrap: break-word; }
+
+  /* figures use the whole width; tap to enlarge (lightbox) */
+  .cell-output-display img.img-fluid, .cell-output-display img { width: 100% !important; }
+
+  /* the map of modules is unreadable when shrunk to a phone: scroll it */
+  .cell-output-display:has(svg.mermaid-js), .cell-output-display:has(pre.mermaid) { overflow-x: auto; }
+  svg.mermaid-js { min-width: 560px; max-width: none !important; }
+
+  .exercise { padding: .85rem .9rem .4rem; }
+  /* keep the words on "Run Code", "Hint", "Show Solution": icons alone are unclear */
+  .card-header .btn-exercise-editor > .btn-label-exercise-editor { max-width: none !important; margin-left: 0 !important; }
+  .card.exercise-editor .card-header { padding: .5rem .6rem; flex-wrap: wrap; gap: .4rem; }
+  .card.exercise-editor .card-header a.btn { --bs-btn-padding-y: .35rem; }
+  .callout-body-container { font-size: .95rem; }
+  .hero { padding: 1.8rem 1.2rem 1.4rem; margin-bottom: 1.5rem; }
+  .hero .lead { font-size: 1.08rem; }
+  .hero .cta { gap: .6rem; margin: 1.2rem 0 1.4rem; }
+  .hero .cta a { flex: 1 1 100%; text-align: center; }
+  .stats { grid-template-columns: repeat(2, 1fr); gap: .6rem; margin-bottom: 1.8rem; }
+  .stats div { padding: .75rem .5rem; }
+  .stats strong { font-size: 1.5rem; }
+  .feature-grid { gap: .9rem; }
+  .feature-grid > div { display: grid; grid-template-columns: 2.4rem 1fr; }
+  .feature-grid .icon { grid-row: span 2; }
+  .feature-grid p { margin-bottom: 0; }
+
+  /* 16px in the code editors stops iOS from zooming when one is tapped */
+  .cm-editor .cm-content { font-size: 16px; }
+}
+@media (max-width: 575px) {
+  .navbar > .navbar-container { flex-wrap: nowrap; padding-left: .6rem; padding-right: .6rem; }
+  .navbar > .navbar-container > .navbar-collapse { position: absolute; top: 100%; left: 0; right: 0; padding: .5rem 1rem 1rem; background: var(--rt-paper); border-bottom: 1px solid var(--rt-line); }
+  .navbar .navbar-brand { margin-right: .35rem; padding-left: 0; }
+  .navbar #quarto-search { margin-left: 0 !important; }
+  .navbar-brand .navbar-title { font-size: 0; }
+  .navbar-brand .navbar-title::after { content: "Data to Models"; font-size: .95rem; }
+}
+@media (max-width: 359px) {
+  .navbar-brand .navbar-title::after { content: ""; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto !important; }
+  *, *::before, *::after { transition: none !important; animation: none !important; }
 }

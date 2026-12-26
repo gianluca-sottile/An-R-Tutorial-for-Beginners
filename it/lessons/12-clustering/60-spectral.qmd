@@ -211,7 +211,7 @@ scale_res |> select(-cl) |> mutate(across(everything(), \(v) signif(v, 2)))
 
 ### Non scegliere s con la silhouette
 
-È allettante provare molti valori di $s$ e tenere quello con la migliore silhouette media, come faceva la vecchia versione di questa lezione. Guarda che cosa succede:
+È allettante provare molti valori di $s$ e tenere quello con la migliore silhouette media. Guarda che cosa succede:
 
 ```{r}
 #| label: silhouette-trap

@@ -343,7 +343,7 @@ Sulla scala grezza, le distanze sono essenzialmente differenze di massa corporea
 
 ## 6. Una corretta suddivisione di validazione
 
-La vecchia versione di questa lezione creava a mano una suddivisione in addestramento / validazione / test così:
+Si è tentati di costruire a mano una suddivisione in addestramento / validazione / test così:
 
 ```{r}
 #| label: split-bug

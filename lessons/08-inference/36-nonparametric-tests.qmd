@@ -109,7 +109,7 @@ mw
 
 ### What does the rank-sum test really test?
 
-It is often said that the Mann–Whitney test "compares medians". That is only true under an extra assumption: that the two distributions have **the same shape** and differ only by a shift. In general, it tests whether **one group tends to produce larger values than the other**, i.e. whether $P(X > Y) \neq 0.5$ (*stochastic dominance*).
+It is often said that the Mann–Whitney test "compares medians". That is only true under an extra assumption: that the two distributions have **the same shape** and differ only by a shift. In general, it tests whether **one group tends to produce larger values than the other**, i.e. whether $P(X > Y) \neq 0.5$ (*stochastic superiority*; it is weaker than stochastic dominance, which would require one distribution function to lie below the other everywhere).
 
 A simulation makes the difference visible. Below, both groups have **exactly the same median (0)**, but one is skewed to the right and the other to the left:
 
@@ -130,7 +130,7 @@ The test rejects in `r round(100 * mean(reject))`% of the samples, although the 
 ## Going deeper: the statistics
 
 - **Signed-rank:** rank $|d_i|$ for the non-zero differences; $V = \sum_{d_i > 0} \text{rank}(|d_i|)$. Under $H_0$ each sign is + or − with probability 1/2, so the null distribution of $V$ can be enumerated exactly (small $n$) or approximated by a normal.
-- **Rank-sum:** $W = \sum_{i}\sum_{j} \mathbf 1(x_i > y_j)$ (ties count 1/2). This is R's $W$; it equals the sum of the ranks of the first sample minus $n_1(n_1+1)/2$. Under $H_0$ (same distribution), $E[W] = n_1 n_2 / 2$.
+- **Rank-sum:** $W = \sum_{i}\sum_{j} \mathbf 1(x_i > y_j)$ (ties count 1/2). This is R's $W$; it equals the sum of the ranks of the first sample minus $n_1(n_1+1)/2$. Under $H_0$ (same distribution), $E[W] = n_1 n_2 / 2$. The p-value is computed under this null of *identical* distributions. If the two groups have different spreads or shapes, the test can reject too often (or too rarely) even when $P(X > Y) = 0.5$; the **Brunner–Munzel** test targets $P(X > Y) = 0.5$ without assuming equal shapes.
 - **Efficiency:** for normal data, rank tests lose little: their asymptotic relative efficiency compared with the t-test is $3/\pi \approx 0.955$. For heavy-tailed data they can be far more powerful than the t-test.
 :::
 

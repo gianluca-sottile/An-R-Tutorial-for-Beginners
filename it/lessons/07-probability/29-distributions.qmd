@@ -217,7 +217,7 @@ Per un'uniforme la probabilità di un intervallo è semplicemente la sua lunghez
 
 ## 6. La distribuzione normale
 
-La distribuzione **normale** (o *gaussiana*) è la celebre curva a campana simmetrica. È descritta da due numeri: la media $\mu$ (il suo centro) e la deviazione standard $\sigma$ (la sua dispersione). Scriviamo $X \sim N(\mu, \sigma)$; in R: `dnorm(x, mean = mu, sd = sigma)`.
+La distribuzione **normale** (o *gaussiana*) è la celebre curva a campana simmetrica. È descritta da due numeri: la media $\mu$ (il suo centro) e la deviazione standard $\sigma$ (la sua dispersione). Scriviamo $X \sim N(\mu, \sigma)$, con la **deviazione standard** come secondo argomento, proprio come fa R: `dnorm(x, mean = mu, sd = sigma)`. (Molti testi scrivono $N(\mu, \sigma^2)$, con la varianza: controlla sempre quale convenzione viene usata.)
 
 Perché è ovunque? Le variabili che risultano dalla **somma di molti piccoli effetti indipendenti** (geni, ambiente, errore di misura…) tendono a essere approssimativamente normali. E, aspetto cruciale per questo corso, le **medie campionarie** sono approssimativamente normali anche quando i dati non lo sono — è il teorema del limite centrale della [prossima lezione](30-sampling-distributions.qmd).
 

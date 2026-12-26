@@ -184,13 +184,13 @@ Quando la lunghezza maggiore **non è un multiplo** di quella minore, R ti avvis
 1:5 + c(10, 20)
 ```
 
-Ma quando **è** un multiplo, **non c'è alcun avviso**. È così che è nato un errore silenzioso in una versione precedente proprio di questo corso. L'obiettivo era riscalare un vettore nell'intervallo [0, 1] con la formula
+Ma quando **è** un multiplo, **non c'è alcun avviso**. È così che nascono gli errori silenziosi. Supponi che l'obiettivo sia riscalare un vettore nell'intervallo [0, 1] con la formula
 
 $$
 x_{\text{riscalato}} = \frac{x - \min(x)}{\max(x) - \min(x)} .
 $$
 
-e questo era il codice:
+e che questo sia il codice:
 
 ```{r}
 #| label: normalize-bug

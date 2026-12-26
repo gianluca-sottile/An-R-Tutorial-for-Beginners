@@ -217,7 +217,7 @@ For a uniform the probability of an interval is simply its length divided by $b 
 
 ## 6. The normal distribution
 
-The **normal** (or *Gaussian*) distribution is the famous symmetric bell curve. It is described by two numbers: the mean $\mu$ (its centre) and the standard deviation $\sigma$ (its spread). We write $X \sim N(\mu, \sigma)$; in R: `dnorm(x, mean = mu, sd = sigma)`.
+The **normal** (or *Gaussian*) distribution is the famous symmetric bell curve. It is described by two numbers: the mean $\mu$ (its centre) and the standard deviation $\sigma$ (its spread). We write $X \sim N(\mu, \sigma)$, with the **standard deviation** as second argument, exactly as R does: `dnorm(x, mean = mu, sd = sigma)`. (Many textbooks write $N(\mu, \sigma^2)$, with the variance: always check which convention is used.)
 
 Why is it everywhere? Variables that result from **adding up many small, independent effects** (genes, environment, measurement error…) tend to be approximately normal. And, crucially for this course, **averages of samples** are approximately normal even when the data are not — the Central Limit Theorem of the [next lesson](30-sampling-distributions.qmd).
 

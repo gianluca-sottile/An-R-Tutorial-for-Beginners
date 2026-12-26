@@ -252,7 +252,7 @@ c(splits_min = cpt[i_min, "nsplit"], splits_1se = cpt[i_1se, "nsplit"])
 tree_1se <- prune(tree_full, cp = cpt[i_1se, "CP"])
 ```
 
-Le righe di `cptable` sono ordinate dall'albero più semplice (`cp` più grande) al più complesso, quindi la **prima** riga sotto la soglia è l'albero accettabile più semplice. (La vecchia versione di questa lezione annunciava la regola 1-SE ma usava `which.min(xerror)`, cioè il minimo — una regola diversa.) Qui l'albero a errore minimo ha `r cpt[i_min, "nsplit"]` suddivisioni e l'albero 1-SE `r cpt[i_1se, "nsplit"]`.
+Le righe di `cptable` sono ordinate dall'albero più semplice (`cp` più grande) al più complesso, quindi la **prima** riga sotto la soglia è l'albero accettabile più semplice. (Usare `which.min(xerror)` seleziona invece l'albero a errore minimo, che è una regola diversa.) Qui l'albero a errore minimo ha `r cpt[i_min, "nsplit"]` suddivisioni e l'albero 1-SE `r cpt[i_1se, "nsplit"]`.
 
 ### Leggere l'albero potato
 

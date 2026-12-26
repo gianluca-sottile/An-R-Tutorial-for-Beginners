@@ -303,7 +303,7 @@ C <- d2 %% 2 == 0
 c(simulated = mean(!A), exact = 1 - 1/6)
 ```
 
-The complement rule is often the easiest way in. *What is the probability of at least one six in four rolls?* Directly, there are many cases (one six, two sixes, …); via the complement, it is $1 - P(\text{no six in four rolls}) = 1 - (5/6)^4 = `r round(1 - (5/6)^4, 4)`$.
+The complement rule is often the easiest way in. *What is the probability of at least one six in four rolls?* Directly, there are many cases (one six, two sixes, …); via the complement, it is $1 - P(\text{no six}) = 1 - (5/6)^4 = `r round(1 - (5/6)^4, 4)`$.
 
 **Addition rule.** $P(A \text{ or } B) = P(A) + P(B) - P(A \text{ and } B)$. We subtract the overlap so it is not counted twice.
 

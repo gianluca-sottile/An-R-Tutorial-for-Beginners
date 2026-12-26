@@ -275,7 +275,7 @@ t-SNE is **stochastic**: it starts from a random layout and the result depends o
 
 ```{r}
 #| label: fig-tsne-perp
-#| fig-cap: "t-SNE maps of the penguins with three perplexities (top) and with the same perplexity but two different seeds (bottom)."
+#| fig-cap: "t-SNE maps of the penguins with increasing perplexity and seed 42 (first three panels) and with perplexity 30 and two other seeds (last two panels)."
 run_tsne <- function(perp, seed) {
   set.seed(seed)
   Y <- Rtsne(peng_x, perplexity = perp)$Y
@@ -285,6 +285,7 @@ run_tsne <- function(perp, seed) {
 
 bind_rows(run_tsne(5, 42), run_tsne(30, 42), run_tsne(100, 42),
           run_tsne(30, 1), run_tsne(30, 2)) |>
+  mutate(setting = factor(setting, levels = unique(setting))) |>
   ggplot(aes(X1, X2, colour = species)) +
   geom_point(size = 0.8, alpha = 0.7) +
   facet_wrap(~ setting, scales = "free", ncol = 3) +
@@ -335,7 +336,7 @@ dim(umap_peng)
 ::: {.callout-warning}
 ## UMAP is stochastic too
 
-UMAP is **not** deterministic: the layout is optimised with random sampling, so different seeds give different maps (an older version of this course said otherwise). For **exactly** reproducible results with `uwot` you need both `set.seed()` and `n_sgd_threads = 1`: with several threads the optimisation runs in an unpredictable order and results differ slightly between runs even with the same seed.
+UMAP is **not** deterministic: the layout is optimised with random sampling, so different seeds give different maps. For **exactly** reproducible results with `uwot` you need both `set.seed()` and `n_sgd_threads = 1`: with several threads the optimisation runs in an unpredictable order and results differ slightly between runs even with the same seed.
 :::
 
 ```{r}
@@ -357,7 +358,7 @@ bind_rows(run_umap(5, 0.01), run_umap(5, 0.5),
   labs(x = "UMAP 1", y = "UMAP 2", colour = "Species")
 ```
 
-Everything said about reading t-SNE plots also applies to UMAP. UMAP layouts often keep the **arrangement** of groups somewhat better than t-SNE, but **neither method reliably preserves global distances**: the distance between two groups on a UMAP map, or the size of a group, should not be interpreted (an older version of this course claimed the opposite). Other useful options are `n_components = 3` for a 3-D map and `metric = "cosine"` for data such as word counts, where the direction of a vector matters more than its length.
+Everything said about reading t-SNE plots also applies to UMAP. UMAP layouts often keep the **arrangement** of groups somewhat better than t-SNE, but **neither method reliably preserves global distances**: the distance between two groups on a UMAP map, or the size of a group, should not be interpreted. Other useful options are `n_components = 3` for a 3-D map and `metric = "cosine"` for data such as word counts, where the direction of a vector matters more than its length.
 
 ::: {.callout-note .deeper collapse="true"}
 ## Going deeper: the UMAP objective
@@ -459,7 +460,7 @@ The practical lesson: **start with PCA**. It is fast, deterministic, has interpr
 
 ## 7. UMAP as features, without leakage
 
-Like PCA in [the PCA lesson](50-pca.qmd), UMAP can be a **preprocessing step** for a model: replace the four measurements by two UMAP coordinates and fit a classifier on them. The same rule applies: **everything is estimated on the training data only**. Running UMAP on all penguins and then splitting (as an earlier version of this course did) lets the test penguins shape the map that the model is trained on — the test accuracy becomes optimistic.
+Like PCA in [the PCA lesson](50-pca.qmd), UMAP can be a **preprocessing step** for a model: replace the four measurements by two UMAP coordinates and fit a classifier on them. The same rule applies: **everything is estimated on the training data only**. Running UMAP on all penguins and then splitting lets the test penguins shape the map that the model is trained on — the test accuracy becomes optimistic.
 
 `uwot` makes the correct approach easy: `ret_model = TRUE` keeps what is needed to place new points, and `umap_transform()` adds the test points to the **existing** training map without changing it.
 

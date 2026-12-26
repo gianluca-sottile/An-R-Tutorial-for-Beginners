@@ -227,7 +227,7 @@ Usa `model.matrix(y ~ ., data)[, -1]` (un livello di riferimento per fattore). I
 
 ```{r}
 #| label: fig-ridge-path
-#| fig-cap: "Percorsi dei coefficienti della ridge per il modello di mtcars. Ogni linea è un coefficiente. A destra (lambda grande) tutti i coefficienti sono schiacciati verso zero; spostandosi a sinistra la penalità si indebolisce e i coefficienti si avvicinano ai valori OLS. I numeri in alto sono il numero di coefficienti diversi da zero — sempre tutti, per la ridge."
+#| fig-cap: "Percorsi dei coefficienti della ridge per il modello di mtcars. Ogni linea è un coefficiente. L'asse x è meno log(lambda): a sinistra (lambda grande) tutti i coefficienti sono schiacciati verso zero; spostandosi a destra la penalità si indebolisce e i coefficienti si avvicinano ai valori OLS. I numeri in alto sono il numero di coefficienti diversi da zero — sempre tutti, per la ridge."
 fit_ridge <- glmnet(X, y, alpha = 0)
 plot(fit_ridge, xvar = "lambda", label = TRUE)
 ```
@@ -235,9 +235,10 @@ plot(fit_ridge, xvar = "lambda", label = TRUE)
 ::: {.callout-tip .read-output}
 ## Come leggere un percorso dei coefficienti
 
-- L'asse x è $\log(\lambda)$, crescente verso destra. La penalità **più forte** è a **destra**, dove tutti i coefficienti sono vicini a 0; la più debole è a sinistra, vicina agli OLS.
-- L'asse y mostra ciascun coefficiente (sulla scala originale del suo predittore); il numero all'estremità sinistra di ogni linea è la sua colonna in `X` (1 = `cyl6`, 2 = `cyl8`, e così via).
-- Con la ridge nessuna linea raggiunge esattamente 0 prima dell'estrema destra; i predittori correlati si muovono insieme.
+- L'asse x è $-\log(\lambda)$, quindi $\lambda$ **diminuisce** da sinistra a destra. La penalità **più forte** è a **sinistra**, dove tutti i coefficienti sono vicini a 0; la più debole è a destra, vicina agli OLS.
+- L'asse y mostra ciascun coefficiente (sulla scala originale del suo predittore); il numero all'estremità destra di ogni linea è la sua colonna in `X` (1 = `cyl6`, 2 = `cyl8`, e così via).
+- Con la ridge nessun coefficiente è esattamente 0, nemmeno all'estrema sinistra; i predittori correlati si muovono insieme.
+- **Controlla l'etichetta dell'asse.** Prima della metà del 2025 lo stesso comando disegnava il percorso rispetto a $+\log(\lambda)$, cioè specchiato. Molti libri e pagine web mostrano ancora quella versione.
 :::
 
 Quale $\lambda$ conviene usare? Quello che prevede meglio i nuovi dati — stimato con la convalida incrociata.
@@ -248,7 +249,7 @@ Quale $\lambda$ conviene usare? Quello che prevede meglio i nuovi dati — stima
 
 ```{r}
 #| label: fig-cv-ridge
-#| fig-cap: "Errore quadratico medio della ridge in convalida incrociata in funzione di log(lambda), con barre ±1 errore standard. Le due linee tratteggiate indicano lambda.min (a sinistra) e lambda.1se (a destra)."
+#| fig-cap: "Errore quadratico medio della ridge in convalida incrociata in funzione di meno log(lambda), con barre ±1 errore standard. Le due linee tratteggiate indicano lambda.1se (a sinistra, penalità più forte) e lambda.min (a destra)."
 set.seed(123)
 cv_ridge <- cv.glmnet(X, y, alpha = 0)
 plot(cv_ridge)
@@ -272,14 +273,14 @@ cbind(min = coef(cv_ridge, s = "lambda.min")[, 1],
 
 Nel complesso i coefficienti a `lambda.1se` sono spinti verso lo zero più di quelli a `lambda.min`, ed entrambi gli insiemi sono più moderati degli OLS. Guarda `cyl8`: gli OLS stimano `r round(coef(m_ols)["cyl8"], 2)` — auto a otto cilindri più economiche di quelle a quattro cilindri a parità di peso e potenza, un artefatto della collinearità — mentre la ridge a `lambda.1se` dà `r round(coef(cv_ridge, s = "lambda.1se")["cyl8", 1], 2)`.
 
-Possiamo segnare il $\lambda$ scelto sul percorso dei coefficienti. Il percorso è disegnato rispetto a $\log(\lambda)$, quindi la linea verticale deve stare in **`log(lambda)`**:
+Possiamo segnare il $\lambda$ scelto sul percorso dei coefficienti. Il percorso è disegnato rispetto a $-\log(\lambda)$, quindi la linea verticale deve stare in **`-log(lambda)`**:
 
 ```{r}
 #| label: fig-ridge-path-line
 #| fig-cap: "Percorsi dei coefficienti della ridge con lambda.min (tratteggiata) e lambda.1se (punteggiata)."
 plot(fit_ridge, xvar = "lambda")
-abline(v = log(cv_ridge$lambda.min), lty = 2)
-abline(v = log(cv_ridge$lambda.1se), lty = 3)
+abline(v = -log(cv_ridge$lambda.min), lty = 2)
+abline(v = -log(cv_ridge$lambda.1se), lty = 3)
 ```
 
 ## 7. Il lasso: contrazione e selezione
@@ -288,7 +289,7 @@ abline(v = log(cv_ridge$lambda.1se), lty = 3)
 
 ```{r}
 #| label: fig-lasso-path
-#| fig-cap: "Percorsi dei coefficienti del lasso. Spostandosi da destra (penalità forte) a sinistra, i predittori entrano nel modello uno alla volta; i numeri in alto contano i coefficienti diversi da zero."
+#| fig-cap: "Percorsi dei coefficienti del lasso. Spostandosi da sinistra (penalità forte) a destra, i predittori entrano nel modello uno alla volta; i numeri in alto contano i coefficienti diversi da zero."
 fit_lasso <- glmnet(X, y, alpha = 1)
 plot(fit_lasso, xvar = "lambda", label = TRUE)
 ```
@@ -536,7 +537,7 @@ Questi coefficienti sono sulla scala **standardizzata** (a causa di `step_normal
 ## Errori comuni
 
 1. **Chiamare `lambda.min` la scelta parsimoniosa.** È il contrario: `lambda.1se` ha la penalità *più grande*, i coefficienti più piccoli e (per il lasso) meno predittori.
-2. **Disegnare il $\lambda$ scelto nel posto sbagliato.** `plot(fit, xvar = "lambda")` usa $\log(\lambda)$ sull'asse x, quindi la linea è `abline(v = log(cv$lambda.1se))`, non `-log(...)`.
+2. **Disegnare il $\lambda$ scelto nel posto sbagliato.** `plot(fit, xvar = "lambda")` usa $-\log(\lambda)$ sull'asse x nelle versioni attuali di glmnet, quindi la linea è `abline(v = -log(cv$lambda.1se))`. Le versioni più vecchie usavano $+\log(\lambda)$: leggi l'etichetta dell'asse prima di aggiungere qualcosa al grafico.
 3. **Includere tutti i livelli di un fattore più un'intercetta** (`model.matrix(y ~ . - 1)`). Usa `model.matrix(y ~ ., data)[, -1]` oppure `step_dummy()`.
 4. **Non standardizzare** quando stimi penalità fuori da glmnet (o disattivi `standardize`). La penalità dipenderebbe allora dalle unità di misura.
 5. **Valutare il modello su un unico insieme di test minuscolo** oppure scegliere $\lambda$ con i dati usati per valutarlo. Usa la convalida incrociata (ripetuta, annidata).
@@ -594,19 +595,19 @@ Con sole 32 auto, `lambda.1se` si sposta sensibilmente da un seme all'altro, e c
 
 ```r
 plot(fit_lasso, xvar = "lambda")
-abline(v = -log(cv_lasso$lambda.min), col = "red")
+abline(v = log(cv_lasso$lambda.min), col = "red")
 ```
 
 e scrive: *"Uso `lambda.min` perché dà il modello più parsimonioso."* Trova i due errori.
 
 ::: {.callout-tip collapse="true"}
 ## Soluzione
-1. L'asse x è $\log(\lambda)$, quindi la linea deve stare in `log(cv_lasso$lambda.min)`. Poiché qui $\lambda < 1$, $\log(\lambda)$ è negativo e $-\log(\lambda)$ è positivo: la linea rossa finisce dalla parte sbagliata del grafico, in corrispondenza di un valore di $\lambda$ che non è mai stato scelto.
+1. L'asse x è $-\log(\lambda)$ (leggi l'etichetta), quindi la linea deve stare in `-log(cv_lasso$lambda.min)`. Poiché qui $\lambda < 1$, $\log(\lambda)$ è negativo e $-\log(\lambda)$ è positivo: la linea rossa cade oltre il bordo sinistro del grafico o dal lato della penalità forte, lontano dal $\lambda$ scelto. (Il codice dello studente era corretto per le versioni di glmnet precedenti alla metà del 2025, che disegnavano $+\log(\lambda)$.)
 2. `lambda.min` è la **meno** regolarizzata delle due scelte standard. Quella parsimoniosa è `lambda.1se`.
 
 ```r
 plot(fit_lasso, xvar = "lambda")
-abline(v = log(cv_lasso$lambda.1se), col = "red")
+abline(v = -log(cv_lasso$lambda.1se), col = "red")
 ```
 :::
 :::
@@ -695,7 +696,7 @@ Al crescere di $\lambda$ la **varianza** diminuisce con regolarità (da circa 1.
 |---|---|
 | `model.matrix(y ~ ., data)[, -1]` | matrice di disegno numerica con $k-1$ dummy per fattore |
 | `glmnet(X, y, alpha = 0 / 1 / 0.5)` | percorso di ridge / lasso / elastic net su molti $\lambda$ |
-| `plot(fit, xvar = "lambda")`, `abline(v = log(lambda))` | percorsi dei coefficienti rispetto a $\log\lambda$ |
+| `plot(fit, xvar = "lambda")`, `abline(v = -log(lambda))` | percorsi dei coefficienti rispetto a $-\log\lambda$ |
 | `cv.glmnet(X, y, alpha, foldid = )` | errore di CV lungo il percorso di $\lambda$ |
 | `lambda.min`, `lambda.1se` | miglior errore di CV; più regolarizzato entro 1 ES (più semplice, più stabile) |
 | `coef(cv, s = "lambda.1se")`, `predict(cv, newx, s = )` | coefficienti e previsioni a un $\lambda$ scelto |

@@ -61,7 +61,7 @@ Recall the four types of variables from the [Factors](../01-foundations/06-facto
 | **Nominal** (categorical, unordered) | `species`, `island`, `sex` | No | Counts, percentages, mode |
 | **Ordinal** (categorical, ordered) | a "small / medium / large" size class | Yes | Counts, percentages, **cumulative** percentages, median category |
 | **Discrete** numeric (few distinct values) | `year` (2007, 2008, 2009) | Yes | Same as ordinal |
-| **Continuous** numeric | `body_mass`, `flipper_len` | Yes | Frequency table only after grouping into **classes** (Section 8) |
+| **Continuous** numeric | `body_mass`, `flipper_len` | Yes | Frequency table only after grouping into **classes** (Section 9) |
 
 Frequency tables work directly for the first three types. For a continuous variable almost every value is different, so a table of individual values would have hundreds of rows with a count of 1 — we first have to group the values.
 

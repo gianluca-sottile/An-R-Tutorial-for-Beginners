@@ -210,7 +210,8 @@ fits <- lapply(c(1, 3, 12), \(d) {
   m <- lm(y ~ poly(x, d), data = train)
   mutate(grid, degree = paste("degree", d), y = predict(m, newdata = grid))
 }) |>
-  bind_rows()
+  bind_rows() |>
+  mutate(degree = factor(degree, levels = unique(degree)))
 
 ggplot(fits, aes(x, y)) +
   geom_line(data = mutate(grid, y = f_true(x)), colour = "grey60",

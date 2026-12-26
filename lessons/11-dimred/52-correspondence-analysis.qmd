@@ -178,6 +178,8 @@ ggplot(ca_map, aes(dim1, dim2, colour = type, shape = type)) +
   geom_vline(xintercept = 0, colour = "grey70") +
   geom_point(size = 3) +
   geom_text(aes(label = label), vjust = -0.9, show.legend = FALSE) +
+  scale_x_continuous(expand = expansion(mult = 0.12)) +
+  scale_y_continuous(expand = expansion(mult = 0.15)) +
   coord_equal() +
   labs(x = paste0("Dimension 1 (", pct[1], "%)"),
        y = paste0("Dimension 2 (", pct[2], "%)"),
@@ -243,7 +245,7 @@ Avoid reading quadrants as categories ("quadrant I = …"): the axes' signs are 
 Two diagnostics help you decide which points drive a dimension and which points are faithfully shown.
 
 - The **contribution** of a row to a dimension is the share of that dimension's inertia due to the row: $\text{mass} \times (\text{standard coordinate})^2$. Contributions to each dimension add up to 1.
-- The **quality** of representation of a row on a dimension (**cos²**) is the share of the row's own inertia that the dimension shows: $(\text{principal coordinate})^2 / (\text{chi-square distance to the centroid})^2$. Summed over dimensions 1 and 2 it tells you how well the point is represented on the map (1 = perfectly).
+- The **quality** of representation of a row on a dimension (**cos²**) is the share of the row's own inertia that the dimension shows: $f_{ik}^2 / d_i^2$, where $f_{ik}$ is the principal coordinate of row $i$ on dimension $k$ and $d_i$ is the chi-square distance of row $i$ from the centroid. Summed over dimensions 1 and 2 it tells you how well the point is represented on the map (1 = perfectly).
 
 ```{r}
 #| label: ctr-cos2

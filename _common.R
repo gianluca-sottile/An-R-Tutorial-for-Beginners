@@ -22,9 +22,11 @@ if (requireNamespace("ggplot2", quietly = TRUE)) {
         legend.position = "bottom"
       )
   )
-  # Colour-blind friendly palette (Okabe–Ito) as default for discrete scales
-  okabe_ito <- c("#E69F00", "#56B4E9", "#009E73", "#F0E442",
-                 "#0072B2", "#D55E00", "#CC79A7", "#999999")
+  # Colour-blind friendly palette (Okabe–Ito) as default for discrete scales.
+  # Same colours as the original, but yellow comes last: thin yellow lines and
+  # small yellow points are almost invisible on a white background.
+  okabe_ito <- c("#E69F00", "#56B4E9", "#009E73", "#D55E00",
+                 "#0072B2", "#CC79A7", "#999999", "#F0E442")
   options(
     ggplot2.discrete.colour = okabe_ito,
     ggplot2.discrete.fill   = okabe_ito

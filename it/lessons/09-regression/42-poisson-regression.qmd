@@ -88,7 +88,7 @@ $$
 #| label: fig-poisson-dist
 #| fig-cap: "Distribuzioni di Poisson con media 1, 4 e 10. Al crescere della media, la distribuzione si sposta a destra, diventa più simmetrica e più dispersa."
 tidyr::expand_grid(mu = c(1, 4, 10), y = 0:20) |>
-  mutate(prob = dpois(y, mu), mu = paste("media =", mu)) |>
+  mutate(prob = dpois(y, mu), mu = factor(paste("media =", mu), levels = paste("media =", c(1, 4, 10)))) |>
   ggplot(aes(y, prob)) +
   geom_col(width = 0.8) +
   facet_wrap(~ mu) +

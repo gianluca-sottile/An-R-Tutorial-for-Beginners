@@ -272,7 +272,7 @@ t-SNE è **stocastico**: parte da una disposizione casuale e il risultato dipend
 
 ```{r}
 #| label: fig-tsne-perp
-#| fig-cap: "Mappe t-SNE dei pinguini con tre perplessità (in alto) e con la stessa perplessità ma due semi diversi (in basso)."
+#| fig-cap: "Mappe t-SNE dei pinguini con perplessità crescente e seme 42 (primi tre pannelli) e con perplessità 30 e altri due semi (ultimi due pannelli)."
 run_tsne <- function(perp, seed) {
   set.seed(seed)
   Y <- Rtsne(peng_x, perplexity = perp)$Y
@@ -282,6 +282,7 @@ run_tsne <- function(perp, seed) {
 
 bind_rows(run_tsne(5, 42), run_tsne(30, 42), run_tsne(100, 42),
           run_tsne(30, 1), run_tsne(30, 2)) |>
+  mutate(setting = factor(setting, levels = unique(setting))) |>
   ggplot(aes(X1, X2, colour = species)) +
   geom_point(size = 0.8, alpha = 0.7) +
   facet_wrap(~ setting, scales = "free", ncol = 3) +
@@ -332,7 +333,7 @@ dim(umap_peng)
 ::: {.callout-warning}
 ## Anche UMAP è stocastico
 
-UMAP **non** è deterministico: la disposizione è ottimizzata con un campionamento casuale, quindi semi diversi danno mappe diverse (una versione precedente di questo corso affermava il contrario). Per risultati **esattamente** riproducibili con `uwot` servono sia `set.seed()` sia `n_sgd_threads = 1`: con più thread l'ottimizzazione procede in un ordine imprevedibile e i risultati differiscono leggermente da un'esecuzione all'altra anche con lo stesso seme.
+UMAP **non** è deterministico: la disposizione è ottimizzata con un campionamento casuale, quindi semi diversi danno mappe diverse. Per risultati **esattamente** riproducibili con `uwot` servono sia `set.seed()` sia `n_sgd_threads = 1`: con più thread l'ottimizzazione procede in un ordine imprevedibile e i risultati differiscono leggermente da un'esecuzione all'altra anche con lo stesso seme.
 :::
 
 ```{r}
@@ -354,7 +355,7 @@ bind_rows(run_umap(5, 0.01), run_umap(5, 0.5),
   labs(x = "UMAP 1", y = "UMAP 2", colour = "Specie")
 ```
 
-Tutto ciò che abbiamo detto sulla lettura dei grafici t-SNE vale anche per UMAP. Le disposizioni UMAP spesso conservano un po' meglio la **disposizione reciproca** dei gruppi rispetto a t-SNE, ma **nessuno dei due metodi conserva in modo affidabile le distanze globali**: la distanza tra due gruppi su una mappa UMAP, o la dimensione di un gruppo, non va interpretata (una versione precedente di questo corso sosteneva il contrario). Altre opzioni utili sono `n_components = 3` per una mappa 3-D e `metric = "cosine"` per dati come i conteggi di parole, dove la direzione di un vettore conta più della sua lunghezza.
+Tutto ciò che abbiamo detto sulla lettura dei grafici t-SNE vale anche per UMAP. Le disposizioni UMAP spesso conservano un po' meglio la **disposizione reciproca** dei gruppi rispetto a t-SNE, ma **nessuno dei due metodi conserva in modo affidabile le distanze globali**: la distanza tra due gruppi su una mappa UMAP, o la dimensione di un gruppo, non va interpretata. Altre opzioni utili sono `n_components = 3` per una mappa 3-D e `metric = "cosine"` per dati come i conteggi di parole, dove la direzione di un vettore conta più della sua lunghezza.
 
 ::: {.callout-note .deeper collapse="true"}
 ## Per approfondire: la funzione obiettivo di UMAP
@@ -456,7 +457,7 @@ La lezione pratica: **parti dalla PCA**. È veloce, deterministica, ha pesi (*lo
 
 ## 7. UMAP come variabili, senza fuga di informazione
 
-Come la PCA nella [lezione sulla PCA](50-pca.qmd), UMAP può essere un **passo di preprocessing** per un modello: sostituisci le quattro misure con due coordinate UMAP e addestra un classificatore su di esse. Vale la stessa regola: **tutto viene stimato solo sui dati di addestramento**. Eseguire UMAP su tutti i pinguini e poi dividere (come faceva una versione precedente di questo corso) permette ai pinguini di test di plasmare la mappa su cui il modello viene addestrato — l'accuratezza sul test diventa ottimistica.
+Come la PCA nella [lezione sulla PCA](50-pca.qmd), UMAP può essere un **passo di preprocessing** per un modello: sostituisci le quattro misure con due coordinate UMAP e addestra un classificatore su di esse. Vale la stessa regola: **tutto viene stimato solo sui dati di addestramento**. Eseguire UMAP su tutti i pinguini e poi dividere permette ai pinguini di test di plasmare la mappa su cui il modello viene addestrato — l'accuratezza sul test diventa ottimistica.
 
 `uwot` rende facile l'approccio corretto: `ret_model = TRUE` conserva quanto serve per collocare nuovi punti, e `umap_transform()` aggiunge i punti di test alla mappa di addestramento **esistente** senza modificarla.
 

@@ -254,7 +254,7 @@ c(splits_min = cpt[i_min, "nsplit"], splits_1se = cpt[i_1se, "nsplit"])
 tree_1se <- prune(tree_full, cp = cpt[i_1se, "CP"])
 ```
 
-Rows of `cptable` are ordered from the simplest tree (largest `cp`) to the most complex, so the **first** row under the threshold is the simplest acceptable tree. (The old version of this lesson announced the 1-SE rule but took `which.min(xerror)`, i.e. the minimum — a different rule.) Here the minimum-error tree has `r cpt[i_min, "nsplit"]` splits and the 1-SE tree `r cpt[i_1se, "nsplit"]`.
+Rows of `cptable` are ordered from the simplest tree (largest `cp`) to the most complex, so the **first** row under the threshold is the simplest acceptable tree. (Taking `which.min(xerror)` instead selects the minimum-error tree, which is a different rule.) Here the minimum-error tree has `r cpt[i_min, "nsplit"]` splits and the 1-SE tree `r cpt[i_1se, "nsplit"]`.
 
 ### Reading the pruned tree
 

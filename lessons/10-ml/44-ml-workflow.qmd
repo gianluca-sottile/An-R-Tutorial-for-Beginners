@@ -66,7 +66,7 @@ Classification models usually return a **probability** for each class (e.g. "0.8
 
 ### A simulated world where we know the truth
 
-Let us simulate data from a known curve, $y = \sin(2\pi x) + \varepsilon$, with noise $\varepsilon \sim N(0, 0.3^2)$. We train on 50 points and evaluate on 2000 **new** points from the same world.
+Let us simulate data from a known curve, $y = \sin(2\pi x) + \varepsilon$, with noise $\varepsilon \sim N(0, 0.3)$ (standard deviation 0.3). We train on 50 points and evaluate on 2000 **new** points from the same world.
 
 As a flexible model we use **k-nearest neighbours (k-NN) regression**: to predict at $x_0$, average the $y$ of the $k$ training points closest to $x_0$. Small $k$ = very flexible (with $k = 1$ the prediction jumps from point to point); large $k$ = very smooth (with $k = 50$ every prediction is the overall mean).
 

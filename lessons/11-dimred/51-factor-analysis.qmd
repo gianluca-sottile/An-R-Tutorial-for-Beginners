@@ -93,7 +93,7 @@ $$
 
 FA estimates $\Lambda$, $\Phi$ and $\Psi$ so that the implied matrix is as close as possible to the observed correlation matrix — by **maximum likelihood** (`fm = "ml"`, assumes multivariate normality) or by **minimum residual / least squares** (`fm = "minres"`, the default in `psych`, no distributional assumption). PCA corresponds instead to decomposing $\Sigma$ itself, with no $\Psi$.
 
-The solution is not unique: for any invertible $m \times m$ matrix $T$, the loadings $\Lambda T$ fit the data equally well. **Rotation** (section 6) exploits this freedom to choose the most interpretable solution.
+The solution is not unique: for any invertible $m \times m$ matrix $T$, the loadings $\Lambda T$ together with the factor correlations $T^{-1}\Phi\,(T^{-1})^\top$ (with $T$ scaled so that the factors keep unit variance) give the same $\Sigma$, so they fit the data equally well. If the factors must stay uncorrelated, $T$ must be orthogonal. **Rotation** (section 7) exploits this freedom to choose the most interpretable solution.
 :::
 
 ## 3. The data: the Big Five inventory
@@ -344,7 +344,7 @@ omega_c$omega.tot
 1. **Using varimax for traits that are expected to correlate.** Prefer an oblique rotation (oblimin); it reduces to an orthogonal solution if the factors are in fact uncorrelated.
 2. **Pearson correlations on few-category Likert items.** They attenuate correlations; use `cor = "poly"`.
 3. **Letting one rule decide the number of factors.** Parallel analysis, scree, theory and interpretability should be weighed together — and alternatives reported.
-4. **Applying fit-index cut-offs mechanically** (or using invented ones such as "TLI > 0.88 is excellent"). Use conventional guides (RMSEA < .06–.08, TLI/CFI ≥ .90–.95) with caution.
+4. **Applying fit-index cut-offs mechanically**. Use conventional guides (RMSEA < .06–.08, TLI/CFI ≥ .90–.95) with caution.
 5. **Forgetting reverse-keyed items** when computing α or sum scores.
 6. **Calling PCA "factor analysis".** PCA summarises total variance; FA models common variance with an explicit error term.
 :::

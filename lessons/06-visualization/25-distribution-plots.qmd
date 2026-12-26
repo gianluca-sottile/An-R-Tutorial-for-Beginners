@@ -221,7 +221,7 @@ This is why boxplots are best **combined with the points** or used for quick com
 
 ## 5. Comparing groups: ozone by month
 
-The old version of this course explored New York ozone levels by month. We prepare the data first: `Month` becomes a factor with month names, and a new categorical variable splits each month into beginning, middle and end.
+We now compare ozone levels in New York across the months of `airquality`. We prepare the data first: `Month` becomes a factor with month names, and a new categorical variable splits each month into beginning, middle and end.
 
 ```{r}
 #| label: air-data

@@ -4,7 +4,7 @@ subtitle: "Come è organizzato il corso e che cosa studiare prima di che cosa"
 description: "I quattro livelli del corso, le dipendenze tra i moduli e l'elenco completo delle lezioni con i tempi di studio stimati."
 ---
 
-Il corso si sviluppa su **quattro livelli**. Ogni livello usa gli strumenti dei precedenti, e ogni lezione elenca in apertura i propri prerequisiti. Il tempo totale di studio individuale è di circa **85 ore** (escluso il progetto finale), il che corrisponde a un modulo universitario fino a 9 CFU.
+Il corso si sviluppa su **quattro livelli**. Ogni livello usa gli strumenti dei precedenti, e ogni lezione elenca in apertura i propri prerequisiti. Per seguire le lezioni servono circa **76 ore**, più circa 8 per il percorso facoltativo di deep learning e il tempo dedicato al progetto finale. Tra lezioni e studio individuale, il materiale può sostenere un modulo universitario fino a 9 CFU.
 
 ::: {.callout-note}
 La versione italiana copre tutto il corso tranne il percorso facoltativo di deep learning (lezioni 61–66), contrassegnato con "(EN)" e disponibile solo in inglese.
@@ -16,23 +16,24 @@ La versione italiana copre tutto il corso tranne il percorso facoltativo di deep
 ```{mermaid}
 %%| fig-cap: "I moduli e le loro principali dipendenze. Frecce continue: necessarie; frecce tratteggiate: utili."
 
+%%{init: {"flowchart": {"wrappingWidth": 420, "subGraphTitleMargin": {"top": 6, "bottom": 14}}}}%%
 flowchart TB
 
-  subgraph L1["Livello 1 · Fondamenti di R"]
+  subgraph L1["Livello 1 · Fondamenti di R"]
     M1["1 · Primi passi"] --> M2["2 · Lavorare con i dati"]
     M1 --> M3["3 · Programmazione"]
     M2 --> M4["4 · Importare ed esportare dati"]
   end
 
-  subgraph L2["Livello 2 · Descrivere ed esplorare"]
+  subgraph L2["Livello 2 · Descrivere ed esplorare"]
     M5["5 · Statistica descrittiva"] --> M6["6 · Visualizzazione"]
   end
 
-  subgraph L3["Livello 3 · Incertezza e inferenza"]
+  subgraph L3["Livello 3 · Incertezza e inferenza"]
     M7["7 · Probabilità e simulazione"] --> M8["8 · Inferenza statistica"]
   end
 
-  subgraph L4["Livello 4 · Modelli e apprendimento"]
+  subgraph L4["Livello 4 · Modelli e apprendimento"]
     M9["9 · Modelli di regressione"] --> M10["10 · Apprendimento supervisionato"]
     M11["11 · Riduzione della dimensionalità"] --> M12["12 · Clustering"]
     M10 -.-> M13["13 · Deep learning (facoltativo)"]
@@ -78,132 +79,132 @@ flowchart TB
 
 | # | Lezione | Tempo |
 |---|---|---|
-| 01 | [Che cos'è R?](lessons/01-foundations/01-what-is-r.qmd) | ~40 min |
-| 02 | [Primi passi in R](lessons/01-foundations/02-first-steps.qmd) | ~50 min |
-| 03 | [Tipi di dati e operatori](lessons/01-foundations/03-data-types.qmd) | ~60 min |
-| 04 | [Vettori](lessons/01-foundations/04-vectors.qmd) | ~60 min |
-| 05 | [Matrici](lessons/01-foundations/05-matrices.qmd) | ~50 min |
-| 06 | [Fattori e tipi di variabili](lessons/01-foundations/06-factors.qmd) | ~60 min |
-| 07 | [Liste](lessons/01-foundations/07-lists.qmd) | ~50 min |
+| 01 | [Che cos'è R?](lessons/01-foundations/01-what-is-r.qmd) | ~40&nbsp;min |
+| 02 | [Primi passi in R](lessons/01-foundations/02-first-steps.qmd) | ~50&nbsp;min |
+| 03 | [Tipi di dati e operatori](lessons/01-foundations/03-data-types.qmd) | ~60&nbsp;min |
+| 04 | [Vettori](lessons/01-foundations/04-vectors.qmd) | ~60&nbsp;min |
+| 05 | [Matrici](lessons/01-foundations/05-matrices.qmd) | ~50&nbsp;min |
+| 06 | [Fattori e tipi di variabili](lessons/01-foundations/06-factors.qmd) | ~60&nbsp;min |
+| 07 | [Liste](lessons/01-foundations/07-lists.qmd) | ~50&nbsp;min |
 
 ### 2. Lavorare con i dati <small>(Livello 1)</small>
 
 | # | Lezione | Tempo |
 |---|---|---|
-| 08 | [Data frame e tibble](lessons/02-data/08-data-frames.qmd) | ~60 min |
-| 09 | [Manipolazione dei dati con dplyr](lessons/02-data/09-dplyr-verbs.qmd) | ~75 min |
-| 10 | [Sintesi per gruppi](lessons/02-data/10-grouped-summaries.qmd) | ~60 min |
-| 11 | [Unire tabelle (join)](lessons/02-data/11-joins.qmd) | ~60 min |
-| 12 | [Dati tidy e ristrutturazione](lessons/02-data/12-tidy-reshape.qmd) | ~60 min |
-| 13 | [Stringhe, fattori e date](lessons/02-data/13-strings-dates.qmd) | ~75 min |
+| 08 | [Data frame e tibble](lessons/02-data/08-data-frames.qmd) | ~60&nbsp;min |
+| 09 | [Manipolazione dei dati con dplyr](lessons/02-data/09-dplyr-verbs.qmd) | ~75&nbsp;min |
+| 10 | [Sintesi per gruppi](lessons/02-data/10-grouped-summaries.qmd) | ~60&nbsp;min |
+| 11 | [Unire tabelle (join)](lessons/02-data/11-joins.qmd) | ~60&nbsp;min |
+| 12 | [Dati tidy e ristrutturazione](lessons/02-data/12-tidy-reshape.qmd) | ~60&nbsp;min |
+| 13 | [Stringhe, fattori e date](lessons/02-data/13-strings-dates.qmd) | ~75&nbsp;min |
 
 ### 3. Programmazione <small>(Livello 1)</small>
 
 | # | Lezione | Tempo |
 |---|---|---|
-| 14 | [Scrivere funzioni](lessons/03-programming/14-functions.qmd) | ~60 min |
-| 15 | [Istruzioni condizionali: if, else e dintorni](lessons/03-programming/15-conditionals.qmd) | ~45 min |
-| 16 | [Cicli: for, while e repeat](lessons/03-programming/16-loops.qmd) | ~60 min |
-| 17 | [Iterazione con apply e purrr](lessons/03-programming/17-iteration.qmd) | ~60 min |
+| 14 | [Scrivere funzioni](lessons/03-programming/14-functions.qmd) | ~60&nbsp;min |
+| 15 | [Istruzioni condizionali: if, else e dintorni](lessons/03-programming/15-conditionals.qmd) | ~45&nbsp;min |
+| 16 | [Cicli: for, while e repeat](lessons/03-programming/16-loops.qmd) | ~60&nbsp;min |
+| 17 | [Iterazione con apply e purrr](lessons/03-programming/17-iteration.qmd) | ~60&nbsp;min |
 
 ### 4. Importare ed esportare dati <small>(Livello 1)</small>
 
 | # | Lezione | Tempo |
 |---|---|---|
-| 18 | [Importare i dati](lessons/04-io/18-import.qmd) | ~60 min |
-| 19 | [Esportare dati e risultati](lessons/04-io/19-export.qmd) | ~40 min |
-| 20 | [Dati mancanti](lessons/04-io/20-missing-data.qmd) | ~75 min |
+| 18 | [Importare i dati](lessons/04-io/18-import.qmd) | ~60&nbsp;min |
+| 19 | [Esportare dati e risultati](lessons/04-io/19-export.qmd) | ~40&nbsp;min |
+| 20 | [Dati mancanti](lessons/04-io/20-missing-data.qmd) | ~75&nbsp;min |
 
 ### 5. Statistica descrittiva <small>(Livello 2)</small>
 
 | # | Lezione | Tempo |
 |---|---|---|
-| 21 | [Tabelle di frequenza](lessons/05-descriptive/21-frequency-tables.qmd) | ~60 min |
-| 22 | [Indici di sintesi](lessons/05-descriptive/22-summary-statistics.qmd) | ~75 min |
-| 23 | [Descrivere due variabili](lessons/05-descriptive/23-two-variables.qmd) | ~75 min |
+| 21 | [Tabelle di frequenza](lessons/05-descriptive/21-frequency-tables.qmd) | ~60&nbsp;min |
+| 22 | [Indici di sintesi](lessons/05-descriptive/22-summary-statistics.qmd) | ~75&nbsp;min |
+| 23 | [Descrivere due variabili](lessons/05-descriptive/23-two-variables.qmd) | ~75&nbsp;min |
 
 ### 6. Visualizzazione <small>(Livello 2)</small>
 
 | # | Lezione | Tempo |
 |---|---|---|
-| 24 | [La grammatica dei grafici](lessons/06-visualization/24-ggplot-grammar.qmd) | ~75 min |
-| 25 | [Grafici per le distribuzioni](lessons/06-visualization/25-distribution-plots.qmd) | ~75 min |
-| 26 | [Grafici per variabili categoriali](lessons/06-visualization/26-categorical-plots.qmd) | ~60 min |
-| 27 | [Correlazione](lessons/06-visualization/27-correlation.qmd) | ~75 min |
+| 24 | [La grammatica dei grafici](lessons/06-visualization/24-ggplot-grammar.qmd) | ~75&nbsp;min |
+| 25 | [Grafici per le distribuzioni](lessons/06-visualization/25-distribution-plots.qmd) | ~75&nbsp;min |
+| 26 | [Grafici per variabili categoriali](lessons/06-visualization/26-categorical-plots.qmd) | ~60&nbsp;min |
+| 27 | [Correlazione](lessons/06-visualization/27-correlation.qmd) | ~75&nbsp;min |
 
 ### 7. Probabilità e simulazione <small>(Livello 3)</small>
 
 | # | Lezione | Tempo |
 |---|---|---|
-| 28 | [Casualità e simulazione](lessons/07-probability/28-randomness-simulation.qmd) | ~75 min |
-| 29 | [Distribuzioni di probabilità](lessons/07-probability/29-distributions.qmd) | ~80 min |
-| 30 | [Distribuzioni campionarie](lessons/07-probability/30-sampling-distributions.qmd) | ~80 min |
-| 31 | [Il bootstrap](lessons/07-probability/31-bootstrap.qmd) | ~75 min |
+| 28 | [Casualità e simulazione](lessons/07-probability/28-randomness-simulation.qmd) | ~75&nbsp;min |
+| 29 | [Distribuzioni di probabilità](lessons/07-probability/29-distributions.qmd) | ~80&nbsp;min |
+| 30 | [Distribuzioni campionarie](lessons/07-probability/30-sampling-distributions.qmd) | ~80&nbsp;min |
+| 31 | [Il bootstrap](lessons/07-probability/31-bootstrap.qmd) | ~75&nbsp;min |
 
 ### 8. Inferenza statistica <small>(Livello 3)</small>
 
 | # | Lezione | Tempo |
 |---|---|---|
-| 32 | [Intervalli di confidenza](lessons/08-inference/32-confidence-intervals.qmd) | ~70 min |
-| 33 | [La logica del test d'ipotesi](lessons/08-inference/33-hypothesis-testing.qmd) | ~90 min |
-| 34 | [Test t: confrontare medie](lessons/08-inference/34-t-tests.qmd) | ~75 min |
-| 35 | [Proporzioni e test chi-quadrato](lessons/08-inference/35-proportions-chisq.qmd) | ~80 min |
-| 36 | [Test non parametrici](lessons/08-inference/36-nonparametric-tests.qmd) | ~70 min |
-| 37 | [Analisi della varianza (ANOVA)](lessons/08-inference/37-anova.qmd) | ~90 min |
+| 32 | [Intervalli di confidenza](lessons/08-inference/32-confidence-intervals.qmd) | ~70&nbsp;min |
+| 33 | [La logica del test d'ipotesi](lessons/08-inference/33-hypothesis-testing.qmd) | ~90&nbsp;min |
+| 34 | [Test t: confrontare medie](lessons/08-inference/34-t-tests.qmd) | ~75&nbsp;min |
+| 35 | [Proporzioni e test chi-quadrato](lessons/08-inference/35-proportions-chisq.qmd) | ~80&nbsp;min |
+| 36 | [Test non parametrici](lessons/08-inference/36-nonparametric-tests.qmd) | ~70&nbsp;min |
+| 37 | [Analisi della varianza (ANOVA)](lessons/08-inference/37-anova.qmd) | ~90&nbsp;min |
 
 ### 9. Modelli di regressione <small>(Livello 4)</small>
 
 | # | Lezione | Tempo |
 |---|---|---|
-| 38 | [Regressione lineare semplice](lessons/09-regression/38-simple-regression.qmd) | ~90 min |
-| 39 | [Regressione multipla](lessons/09-regression/39-multiple-regression.qmd) | ~100 min |
-| 40 | [Selezione e validazione del modello](lessons/09-regression/40-model-selection.qmd) | ~90 min |
-| 41 | [Regressione logistica](lessons/09-regression/41-logistic-regression.qmd) | ~120 min |
-| 42 | [Regressione di Poisson](lessons/09-regression/42-poisson-regression.qmd) | ~100 min |
-| 43 | [Regressione penalizzata: ridge, lasso ed elastic net](lessons/09-regression/43-penalized-regression.qmd) | ~120 min |
+| 38 | [Regressione lineare semplice](lessons/09-regression/38-simple-regression.qmd) | ~90&nbsp;min |
+| 39 | [Regressione multipla](lessons/09-regression/39-multiple-regression.qmd) | ~100&nbsp;min |
+| 40 | [Selezione e validazione del modello](lessons/09-regression/40-model-selection.qmd) | ~90&nbsp;min |
+| 41 | [Regressione logistica](lessons/09-regression/41-logistic-regression.qmd) | ~120&nbsp;min |
+| 42 | [Regressione di Poisson](lessons/09-regression/42-poisson-regression.qmd) | ~100&nbsp;min |
+| 43 | [Regressione penalizzata: ridge, lasso ed elastic net](lessons/09-regression/43-penalized-regression.qmd) | ~120&nbsp;min |
 
 ### 10. Apprendimento supervisionato <small>(Livello 4)</small>
 
 | # | Lezione | Tempo |
 |---|---|---|
-| 44 | [Il flusso di lavoro del machine learning](lessons/10-ml/44-ml-workflow.qmd) | ~120 min |
-| 45 | [Alberi decisionali](lessons/10-ml/45-decision-trees.qmd) | ~90 min |
-| 46 | [Foreste casuali (random forest)](lessons/10-ml/46-random-forests.qmd) | ~90 min |
-| 47 | [Gradient boosting](lessons/10-ml/47-gradient-boosting.qmd) | ~100 min |
-| 48 | [Macchine a vettori di supporto (SVM)](lessons/10-ml/48-svm.qmd) | ~100 min |
-| 49 | [Confrontare e scegliere i modelli](lessons/10-ml/49-model-comparison.qmd) | ~90 min |
+| 44 | [Il flusso di lavoro del machine learning](lessons/10-ml/44-ml-workflow.qmd) | ~120&nbsp;min |
+| 45 | [Alberi decisionali](lessons/10-ml/45-decision-trees.qmd) | ~90&nbsp;min |
+| 46 | [Foreste casuali (random forest)](lessons/10-ml/46-random-forests.qmd) | ~90&nbsp;min |
+| 47 | [Gradient boosting](lessons/10-ml/47-gradient-boosting.qmd) | ~100&nbsp;min |
+| 48 | [Macchine a vettori di supporto (SVM)](lessons/10-ml/48-svm.qmd) | ~100&nbsp;min |
+| 49 | [Confrontare e scegliere i modelli](lessons/10-ml/49-model-comparison.qmd) | ~90&nbsp;min |
 
 ### 11. Riduzione della dimensionalità <small>(Livello 4)</small>
 
 | # | Lezione | Tempo |
 |---|---|---|
-| 50 | [Analisi delle componenti principali](lessons/11-dimred/50-pca.qmd) | ~90 min |
-| 51 | [Analisi fattoriale](lessons/11-dimred/51-factor-analysis.qmd) | ~100 min |
-| 52 | [Analisi delle corrispondenze](lessons/11-dimred/52-correspondence-analysis.qmd) | ~80 min |
-| 53 | [Scaling multidimensionale](lessons/11-dimred/53-mds.qmd) | ~75 min |
-| 54 | [t-SNE e UMAP](lessons/11-dimred/54-tsne-umap.qmd) | ~90 min |
+| 50 | [Analisi delle componenti principali](lessons/11-dimred/50-pca.qmd) | ~90&nbsp;min |
+| 51 | [Analisi fattoriale](lessons/11-dimred/51-factor-analysis.qmd) | ~100&nbsp;min |
+| 52 | [Analisi delle corrispondenze](lessons/11-dimred/52-correspondence-analysis.qmd) | ~80&nbsp;min |
+| 53 | [Scaling multidimensionale](lessons/11-dimred/53-mds.qmd) | ~75&nbsp;min |
+| 54 | [t-SNE e UMAP](lessons/11-dimred/54-tsne-umap.qmd) | ~90&nbsp;min |
 
 ### 12. Clustering <small>(Livello 4)</small>
 
 | # | Lezione | Tempo |
 |---|---|---|
-| 55 | [Clustering: il quadro generale](lessons/12-clustering/55-clustering-intro.qmd) | ~70 min |
-| 56 | [Clustering k-means](lessons/12-clustering/56-kmeans.qmd) | ~90 min |
-| 57 | [Clustering gerarchico](lessons/12-clustering/57-hierarchical.qmd) | ~80 min |
-| 58 | [DBSCAN: clustering basato sulla densità](lessons/12-clustering/58-dbscan.qmd) | ~80 min |
-| 59 | [Clustering basato su modelli: misture gaussiane](lessons/12-clustering/59-model-based.qmd) | ~90 min |
-| 60 | [Clustering spettrale](lessons/12-clustering/60-spectral.qmd) | ~90 min |
+| 55 | [Clustering: il quadro generale](lessons/12-clustering/55-clustering-intro.qmd) | ~70&nbsp;min |
+| 56 | [Clustering k-means](lessons/12-clustering/56-kmeans.qmd) | ~90&nbsp;min |
+| 57 | [Clustering gerarchico](lessons/12-clustering/57-hierarchical.qmd) | ~80&nbsp;min |
+| 58 | [DBSCAN: clustering basato sulla densità](lessons/12-clustering/58-dbscan.qmd) | ~80&nbsp;min |
+| 59 | [Clustering basato su modelli: misture gaussiane](lessons/12-clustering/59-model-based.qmd) | ~90&nbsp;min |
+| 60 | [Clustering spettrale](lessons/12-clustering/60-spectral.qmd) | ~90&nbsp;min |
 
 ### 13. Deep learning <small>(Facoltativo)</small>
 
 | # | Lezione | Tempo |
 |---|---|---|
-| 61 | [Deep learning: ideas and set-up (EN)](../lessons/13-deep-learning/61-dl-setup.qmd) | ~60 min |
-| 62 | [Deep neural networks for tabular data (EN)](../lessons/13-deep-learning/62-dnn-tabular.qmd) | ~90 min |
-| 63 | [Autoencoders (EN)](../lessons/13-deep-learning/63-autoencoders.qmd) | ~75 min |
-| 64 | [Recurrent networks and LSTM for time series (EN)](../lessons/13-deep-learning/64-lstm.qmd) | ~90 min |
-| 65 | [GRU networks for text classification (EN)](../lessons/13-deep-learning/65-gru.qmd) | ~90 min |
-| 66 | [Convolutional neural networks for images (EN)](../lessons/13-deep-learning/66-cnn.qmd) | ~90 min |
+| 61 | [Deep learning: ideas and set-up (EN)](../lessons/13-deep-learning/61-dl-setup.qmd) | ~60&nbsp;min |
+| 62 | [Deep neural networks for tabular data (EN)](../lessons/13-deep-learning/62-dnn-tabular.qmd) | ~90&nbsp;min |
+| 63 | [Autoencoders (EN)](../lessons/13-deep-learning/63-autoencoders.qmd) | ~75&nbsp;min |
+| 64 | [Recurrent networks and LSTM for time series (EN)](../lessons/13-deep-learning/64-lstm.qmd) | ~90&nbsp;min |
+| 65 | [GRU networks for text classification (EN)](../lessons/13-deep-learning/65-gru.qmd) | ~90&nbsp;min |
+| 66 | [Convolutional neural networks for images (EN)](../lessons/13-deep-learning/66-cnn.qmd) | ~90&nbsp;min |
 
 ### Progetto finale
 

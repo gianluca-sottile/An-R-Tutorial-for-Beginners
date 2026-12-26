@@ -250,7 +250,7 @@ Una foresta di 1000 alberi non si può leggere come un singolo albero. Le misure
 | ranger | `importance = "impurity"` (oppure `"impurity_corrected"`) | `importance = "permutation"` |
 | randomForest | `importance(fit, type = 2)` — `MeanDecreaseGini` | `importance(fit, type = 1)` — `MeanDecreaseAccuracy` (classificazione) o `%IncMSE` (regressione) |
 
-(La vecchia versione di questa lezione aveva l'ultima riga invertita: in `randomForest`, `type = 1` è la misura per **permutazione** e `type = 2` quella basata sull'**impurità**; `%IncMSE` esiste solo per le foreste di regressione.)
+(L'ultima riga si inverte facilmente: in `randomForest`, `type = 1` è la misura per **permutazione** e `type = 2` quella basata sull'**impurità**; `%IncMSE` esiste solo per le foreste di regressione.)
 
 ### La distorsione dell'importanza basata sull'impurità, in pratica
 

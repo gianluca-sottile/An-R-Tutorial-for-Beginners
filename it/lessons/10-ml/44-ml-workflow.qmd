@@ -66,7 +66,7 @@ I modelli di classificazione di solito restituiscono una **probabilità** per ci
 
 ### Un mondo simulato in cui conosciamo la verità
 
-Simuliamo dati da una curva nota, $y = \sin(2\pi x) + \varepsilon$, con rumore $\varepsilon \sim N(0, 0.3^2)$. Addestriamo su 50 punti e valutiamo su 2000 punti **nuovi** dello stesso mondo.
+Simuliamo dati da una curva nota, $y = \sin(2\pi x) + \varepsilon$, con rumore $\varepsilon \sim N(0, 0.3)$ (deviazione standard 0.3). Addestriamo su 50 punti e valutiamo su 2000 punti **nuovi** dello stesso mondo.
 
 Come modello flessibile usiamo la **regressione dei k vicini più prossimi (k-NN)**: per prevedere in $x_0$, si fa la media delle $y$ dei $k$ punti di addestramento più vicini a $x_0$. $k$ piccolo = molto flessibile (con $k = 1$ la previsione salta da un punto all'altro); $k$ grande = molto liscio (con $k = 50$ ogni previsione è la media generale).
 

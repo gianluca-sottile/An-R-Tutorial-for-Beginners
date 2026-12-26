@@ -109,7 +109,7 @@ mw
 
 ### Che cosa verifica davvero il test della somma dei ranghi?
 
-Si dice spesso che il test di Mann–Whitney "confronta le mediane". Questo è vero solo sotto un'assunzione aggiuntiva: che le due distribuzioni abbiano **la stessa forma** e differiscano solo per uno spostamento. In generale, il test verifica se **un gruppo tende a produrre valori più grandi dell'altro**, cioè se $P(X > Y) \neq 0.5$ (*dominanza stocastica*).
+Si dice spesso che il test di Mann–Whitney "confronta le mediane". Questo è vero solo sotto un'assunzione aggiuntiva: che le due distribuzioni abbiano **la stessa forma** e differiscano solo per uno spostamento. In generale, il test verifica se **un gruppo tende a produrre valori più grandi dell'altro**, cioè se $P(X > Y) \neq 0.5$ (*superiorità stocastica*; è una condizione più debole della dominanza stocastica, che richiederebbe che una funzione di ripartizione stia sotto l'altra ovunque).
 
 Una simulazione rende visibile la differenza. Qui sotto, entrambi i gruppi hanno **esattamente la stessa mediana (0)**, ma uno è asimmetrico a destra e l'altro a sinistra:
 
@@ -130,7 +130,7 @@ Il test rifiuta nel `r round(100 * mean(reject))`% dei campioni, benché le medi
 ## Per approfondire: le statistiche
 
 - **Ranghi con segno:** si assegnano i ranghi a $|d_i|$ per le differenze non nulle; $V = \sum_{d_i > 0} \text{rango}(|d_i|)$. Sotto $H_0$ ogni segno è + o − con probabilità 1/2, quindi la distribuzione sotto l'ipotesi nulla di $V$ può essere enumerata esattamente ($n$ piccolo) o approssimata con una normale.
-- **Somma dei ranghi:** $W = \sum_{i}\sum_{j} \mathbf 1(x_i > y_j)$ (i pareggi contano 1/2). Questa è la $W$ di R; è uguale alla somma dei ranghi del primo campione meno $n_1(n_1+1)/2$. Sotto $H_0$ (stessa distribuzione), $E[W] = n_1 n_2 / 2$.
+- **Somma dei ranghi:** $W = \sum_{i}\sum_{j} \mathbf 1(x_i > y_j)$ (i pareggi contano 1/2). Questa è la $W$ di R; è uguale alla somma dei ranghi del primo campione meno $n_1(n_1+1)/2$. Sotto $H_0$ (stessa distribuzione), $E[W] = n_1 n_2 / 2$. Il p-value è calcolato sotto questa ipotesi nulla di distribuzioni *identiche*. Se i due gruppi hanno dispersioni o forme diverse, il test può rifiutare troppo spesso (o troppo di rado) anche quando $P(X > Y) = 0.5$; il test di **Brunner–Munzel** è pensato per $P(X > Y) = 0.5$ senza assumere forme uguali.
 - **Efficienza:** per dati normali, i test basati sui ranghi perdono poco: la loro efficienza relativa asintotica rispetto al test t è $3/\pi \approx 0.955$. Per dati con code pesanti possono essere molto più potenti del test t.
 :::
 

@@ -5,6 +5,11 @@ description: "A free, open course that takes you from your first line of R to st
 toc: false
 sidebar: false
 page-layout: article
+body-classes: home-page
+format:
+  live-html:
+    grid:
+      body-width: 1080px
 title-block-banner: false
 ---
 
@@ -15,7 +20,8 @@ title-block-banner: false
 </style>
 
 <section class="hero">
-  <div class="eyebrow">From Data to Models with R · Free · Open · Interactive</div>
+  <div class="hero-text">
+  <div class="eyebrow">Free · Open · Interactive</div>
   <h1>Learn R and Statistics,<br>one step at a time.</h1>
   <p class="lead">
     A complete university course that takes you from your first line of R code to
@@ -27,7 +33,11 @@ title-block-banner: false
     <a class="ghost" href="learning-path.html">See the learning path</a>
     <a class="ghost" href="lessons/01-foundations/01-what-is-r.html">Jump to lesson 1</a>
   </div>
-  <div class="code-deco" aria-hidden="true">x |&gt; mean()</div>
+  </div>
+  <figure class="hero-figure">
+    <img src="images/hero-penguins.svg" width="420" height="300" alt="Scatterplot of body mass against flipper length for three penguin species, with a fitted regression line and its prediction band">
+    <figcaption>342 penguins, three species, one line. By lesson 38 you will fit it, read it and question it.</figcaption>
+  </figure>
 </section>
 
 <div class="stats">

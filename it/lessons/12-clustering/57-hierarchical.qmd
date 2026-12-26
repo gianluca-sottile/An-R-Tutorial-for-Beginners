@@ -337,7 +337,8 @@ as_tibble(X) |>
   geom_text(aes(label = round(z, 1))) +
   scale_fill_gradient2(low = "#0072B2", mid = "white", high = "#D55E00") +
   labs(x = NULL, y = "Cluster", fill = "z medio") +
-  theme(axis.text.x = element_text(angle = 30, hjust = 1))
+  theme(axis.text.x = element_text(angle = 30, hjust = 1),
+        legend.key.width = unit(1.2, "cm"))
 ```
 
 ::: {.callout-tip .read-output}

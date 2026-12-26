@@ -137,7 +137,7 @@ summary(fit_plant)
 - **`group` row**: between-group variability. `Df` = $k - 1$ = 2; `Sum Sq` = SS between; `Mean Sq` = Sum Sq / Df.
 - **`Residuals` row**: within-group variability, with $n - k$ = 27 degrees of freedom.
 - **`F value`** = `r round(summary(fit_plant)[[1]][["F value"]][1], 2)` = Mean Sq(group) / Mean Sq(residuals) — the same as our hand calculation.
-- **`Pr(>F)`** = `r round(summary(fit_plant)[[1]][["Pr(>F)"]][1], 4)`: if all three population means were equal, an F at least this large would be rare. So at least one mean differs — but ANOVA does not say **which** (Section 6).
+- **`Pr(>F)`** = `r round(summary(fit_plant)[[1]][["Pr(>F)"]][1], 4)`: if all three population means were equal, an F at least this large would be rare. So at least one mean differs — but ANOVA does not say **which** (Section 5).
 :::
 
 ANOVA is a linear model with a categorical predictor; `lm()` + `anova()` gives the same table and prepares you for [Simple regression](../09-regression/38-simple-regression.qmd):

@@ -91,7 +91,7 @@ $$
 
 L'AF stima $\Lambda$, $\Phi$ e $\Psi$ in modo che la matrice implicata sia il più possibile vicina alla matrice di correlazione osservata — con la **massima verosimiglianza** (`fm = "ml"`, assume normalità multivariata) oppure con i **residui minimi / minimi quadrati** (`fm = "minres"`, il metodo predefinito in `psych`, senza assunzioni distributive). La PCA corrisponde invece a scomporre $\Sigma$ stessa, senza $\Psi$.
 
-La soluzione non è unica: per qualsiasi matrice invertibile $T$ di dimensione $m \times m$, i pesi $\Lambda T$ si adattano ai dati altrettanto bene. La **rotazione** (sezione 7) sfrutta questa libertà per scegliere la soluzione più interpretabile.
+La soluzione non è unica: per qualsiasi matrice invertibile $T$ di dimensione $m \times m$, i pesi $\Lambda T$ insieme alle correlazioni tra fattori $T^{-1}\Phi\,(T^{-1})^\top$ (con $T$ scalata in modo che i fattori mantengano varianza unitaria) producono la stessa $\Sigma$, quindi si adattano ai dati altrettanto bene. Se i fattori devono restare incorrelati, $T$ dev'essere ortogonale. La **rotazione** (sezione 7) sfrutta questa libertà per scegliere la soluzione più interpretabile.
 :::
 
 ## 3. I dati: il Big Five Inventory
@@ -342,7 +342,7 @@ omega_c$omega.tot
 1. **Usare varimax per tratti che ci si aspetta correlati.** Preferisci una rotazione obliqua (oblimin); si riduce a una soluzione ortogonale se i fattori sono davvero incorrelati.
 2. **Usare le correlazioni di Pearson su item Likert con poche categorie.** Attenuano le correlazioni; usa `cor = "poly"`.
 3. **Lasciare che una sola regola decida il numero di fattori.** Analisi parallela, scree, teoria e interpretabilità vanno pesate insieme — e le alternative riportate.
-4. **Applicare meccanicamente le soglie degli indici di adattamento** (o usarne di inventate come "TLI > 0.88 è eccellente"). Usa le guide convenzionali (RMSEA < .06–.08, TLI/CFI ≥ .90–.95) con cautela.
+4. **Applicare meccanicamente le soglie degli indici di adattamento**. Usa le guide convenzionali (RMSEA < .06–.08, TLI/CFI ≥ .90–.95) con cautela.
 5. **Dimenticare gli item con codifica inversa** quando si calcolano α o i punteggi somma.
 6. **Chiamare la PCA "analisi fattoriale".** La PCA riassume la varianza totale; l'AF modella la varianza comune con un termine di errore esplicito.
 :::
