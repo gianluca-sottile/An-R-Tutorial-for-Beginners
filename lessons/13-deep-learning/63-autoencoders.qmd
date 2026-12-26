@@ -102,7 +102,7 @@ spend_vars <- c("Fresh", "Milk", "Grocery", "Frozen",
 summary(wholesale[spend_vars])
 ```
 
-Spending is strongly right-skewed (a few huge clients), so we work on $\log(1 + x)$. Even without an outcome we need a **validation set**: an autoencoder can overfit, memorising the training clients instead of learning general structure. We split first and then standardise with the **training** means and standard deviations. (The original lesson standardised all rows before splitting; this small leak is fixed here.)
+Spending is strongly right-skewed (a few huge clients), so we work on $\log(1 + x)$. Even without an outcome we need a **validation set**: an autoencoder can overfit, memorising the training clients instead of learning general structure. We split first and then standardise with the **training** means and standard deviations.
 
 ```{r}
 #| label: split
@@ -216,7 +216,7 @@ c(pca_2 = mean(recon_error(x_valid, pca_reconstruct(x_valid, 2))),
 ::: {.callout-tip .read-output}
 ## How to read this output
 
-Both numbers are mean squared errors per client on the **validation** set (6 values per client). Lower is better. The autoencoder's error is `r show_num(mean(recon_error(x_valid, xhat_valid)), 2)`, against `r round(pca_err_by_k[2], 2)` for 2-component PCA. With only 352 training rows and 6 variables, there is little curved structure to discover, so do not expect a big gain; if the autoencoder is *worse*, it has overfitted or not converged, and PCA is the better tool for these data.
+Both numbers are mean squared errors per client on the **validation** set (6 values per client). Lower is better. The autoencoder's error is `r show_num(mean(recon_error(x_valid, xhat_valid)), 2)`, against `r round(pca_err_by_k[2], 2)` for 2-component PCA. With only `r nrow(x_train)` training rows and `r ncol(x_train)` variables, there is little curved structure to discover, so do not expect a big gain; if the autoencoder is *worse*, it has overfitted or not converged, and PCA is the better tool for these data.
 :::
 
 ## 7. The learned map of clients
@@ -291,7 +291,7 @@ A **denoising** autoencoder receives a *corrupted* input $\tilde x = x + \vareps
 #| label: denoise
 #| eval: !expr has_keras
 set.seed(1)
-add_noise <- function(X, sd = 0.3) X + matrix(rnorm(length(X), sd = sd), nrow(X))
+add_noise <- function(X, sd = 1) X + matrix(rnorm(length(X), sd = sd), nrow(X))
 x_train_noisy <- add_noise(x_train)
 x_valid_noisy <- add_noise(x_valid)
 
@@ -305,12 +305,23 @@ history_dae <- dae$autoencoder |> fit(
                                            restore_best_weights = TRUE)),
   verbose = 0
 )
-c(noisy_input = mean(recon_error(x_valid, x_valid_noisy)),
-  denoised = mean(recon_error(x_valid, predict(dae$autoencoder, x_valid_noisy,
-                                               verbose = 0))))
+denoise_err <- c(
+  noisy_input = mean(recon_error(x_valid, x_valid_noisy)),
+  denoised    = mean(recon_error(x_valid, predict(dae$autoencoder, x_valid_noisy,
+                                                  verbose = 0)))
+)
+denoise_err
 ```
 
-The first number is how far the noisy validation inputs are from the clean ones; the second is how far the denoised reconstructions are. (The noise uses R's own random numbers, so `set.seed()` is the right tool *for that line*; the network uses `set_random_seed()`.)
+::: {.callout-tip .read-output}
+## How to read this output
+
+The first number is how far the noisy validation inputs are from the clean ones; the second is how far the network's reconstructions are: `r show_num(denoise_err[["denoised"]], 2)` against `r show_num(denoise_err[["noisy_input"]], 2)`. The network never sees the clean values of these clients, but it has learned how the six categories move together, and it uses the pattern to correct the noisy values.
+
+The noise here is **strong**: its standard deviation is 1, as large as that of the variables. This matters. Squeezing six numbers into two always loses something (the error of Section 6), so a denoising autoencoder helps only when the noise is larger than that loss. With `sd = 0.3` the noisy data would be closer to the truth than the reconstruction (Exercise 6).
+:::
+
+The noise uses R's own random numbers, so `set.seed()` is the right tool *for that line*; the network uses `set_random_seed()`.
 
 ::: {.callout-warning .pitfall}
 ## Common pitfalls
@@ -415,6 +426,31 @@ Read the tables row by row: a cluster that is almost all channel 1 or all channe
 ::: {.callout-tip collapse="true"}
 ## Solution
 (1) The 5% cut-off guarantees that about 22 clients are flagged whatever the data — it is a ranking, not evidence. (2) "Unusual" is not "fraudulent": large hotels or specialist shops can have rare but legitimate profiles; no labelled fraud cases were used to validate the method. (3) The model was trained on the same clients it scores, so anomalies may have been partly learned (and there was no validation of the model). A defensible report would say "these clients have unusual spending combinations and should be reviewed".
+:::
+:::
+
+::: {.exercise}
+[★★]{.stars} **Exercise 6 — when does denoising pay?** Repeat Section 9 with noise standard deviations 0.3, 0.6 and 1, and compare the error of the noisy inputs with that of the reconstructions. The expected error of the noisy inputs is $6\,\text{sd}^2$: why?
+
+::: {.callout-tip collapse="true"}
+## Solution
+```r
+denoise_at <- function(sd) {
+  set.seed(1)
+  tr <- add_noise(x_train, sd)
+  va <- add_noise(x_valid, sd)
+  set_random_seed(123)
+  m <- build_autoencoder(ncol(x_train))$autoencoder
+  m |> fit(tr, x_train, validation_data = list(va, x_valid),
+           epochs = 500, batch_size = 32, verbose = 0,
+           callbacks = list(callback_early_stopping(
+             monitor = "val_loss", patience = 30, restore_best_weights = TRUE)))
+  c(sd = sd, noisy_input = mean(recon_error(x_valid, va)),
+    denoised = mean(recon_error(x_valid, predict(m, va, verbose = 0))))
+}
+t(sapply(c(0.3, 0.6, 1), denoise_at))
+```
+Each of the 6 values receives an independent error with variance $\text{sd}^2$, so the expected sum of squares is $6\,\text{sd}^2$. The reconstruction error also grows with the noise, but more slowly, and it starts from the loss due to the two-dimensional bottleneck. With weak noise the bottleneck costs more than the noise: leave the data alone, or use a wider bottleneck. With strong noise the autoencoder wins.
 :::
 :::
 

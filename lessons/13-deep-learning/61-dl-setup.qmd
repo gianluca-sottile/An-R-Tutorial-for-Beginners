@@ -185,21 +185,26 @@ Do this once, on your own computer, in a fresh R session.
 install.packages("keras3")
 ```
 
-**Step 2 — install Python, Keras and a backend.** The simplest route is the helper function provided by keras3. It creates a dedicated Python environment (by default called `r-keras`), installing Python itself if needed, and puts Keras and the backend inside it:
+**Step 2 — let keras3 set up Python.** There is nothing to download by hand: the first time you use it, keras3 (through the reticulate package) looks for a suitable Python and, if it finds none, creates a private environment with Python, Keras and TensorFlow. This downloads several hundred megabytes, only once. Start it with:
 
 ```{r}
 #| label: install-keras
 #| eval: false
+library(keras3)
+config_backend()        # the first call prepares the environment
+```
+
+::: {.callout-tip}
+## If the automatic set-up does not work
+
+Create a permanent environment (called `r-keras`) with the helper function, then **restart R** (in RStudio: *Session → Restart R*):
+
+```r
 keras3::install_keras()                     # TensorFlow backend (default)
 # keras3::install_keras(backend = "jax")    # or: JAX backend
 ```
 
-This downloads several hundred megabytes and can take 5–15 minutes. When it finishes, **restart R** (in RStudio: *Session → Restart R*).
-
-::: {.callout-tip}
-## Recent versions can set Python up automatically
-
-With recent versions of keras3 and reticulate, loading keras3 can provision a suitable Python environment by itself the first time you use it. If `library(keras3)` followed by the check in Step 3 works, you are done; if not, run `install_keras()` as above. Either way, never install Python packages "by hand" into your system Python for this course.
+keras3 uses this environment whenever it exists. Either way, never install Python packages "by hand" into your system Python for this course.
 :::
 
 **Step 3 — check the installation.**
@@ -298,6 +303,13 @@ and every chunk that needs keras carries `#| eval: !expr has_keras`. On a comput
 
    Rendering an individual file always executes it, whatever the freeze setting, and overwrites its stored results in `_freeze/lessons/13-deep-learning/62-dnn-tabular/`. (If you want to be certain that no stale output survives — for instance after renaming chunks — delete that folder first.)
 4. Look at the result (`quarto preview`) and check that `has_keras` was `TRUE`: the callout boxes must show real numbers, not "not computed".
+
+   To update all six lessons at once, use the script of the repository, which first checks that keras works and stops if it does not:
+
+   ```bash
+   bash scripts/render-deep-learning.sh
+   ```
+
 5. Commit **both** the `.qmd` and the `_freeze/` folder, then push:
 
    ```bash
@@ -327,7 +339,7 @@ If you run `quarto render <file>` on a computer where `has_keras` is `FALSE`, th
 
 1. **Reaching for deep learning first.** On small tabular data a network is often slower, harder to tune and no more accurate than boosting or a penalised GLM. Fit the baseline first.
 2. **Forgetting the activation.** A stack of dense layers without non-linear activations is just a linear model.
-3. **Installing Python packages by hand into the system Python.** Use `install_keras()` (or the automatic set-up) so that keras3 finds a consistent environment.
+3. **Installing Python packages by hand into the system Python.** Use the automatic set-up (or `install_keras()`) so that keras3 finds a consistent environment.
 4. **Using `set.seed()` and expecting reproducible training.** It does not seed the Python side; use `keras3::set_random_seed()`.
 5. **Choosing the backend too late.** `use_backend()` must be called before keras is first used in the session; otherwise restart R.
 6. **Committing a `_freeze/` folder produced without keras** (Section 9).
@@ -430,7 +442,8 @@ Rendering it on the laptop without keras would also update the text, but would r
 | Neuron | Weighted sum + bias + activation: a GLM |
 | Activation (`sigmoid`, `tanh`, `relu`) | The non-linearity that makes depth useful |
 | Gradient descent, learning rate | Iteratively step downhill on the loss |
-| `install.packages("keras3")`, `keras3::install_keras()` | Install the R package, then Python + Keras + backend |
+| `install.packages("keras3")`, then `library(keras3)` | Install the R package; Python, Keras and the backend are set up at first use |
+| `keras3::install_keras()` | Alternative: a permanent Python environment |
 | `keras_ready()` (course helper), `config_backend()` | Check the installation |
 | `use_backend("jax")` | Choose the backend (before first use) |
 | `set_random_seed()` | Seed R, Python and the backend together |
@@ -448,5 +461,5 @@ Rendering it on the laptop without keras would also update the text, but would r
 - keras3 for R — official documentation and guides, <https://keras3.posit.co>
 - James, Witten, Hastie & Tibshirani, *An Introduction to Statistical Learning* (2e), chapter 10 "Deep Learning", <https://www.statlearning.com>
 - Quarto documentation, "Freeze", <https://quarto.org/docs/projects/code-execution.html#freeze>
-- Chollet, Kalinowski & Allaire, *Deep Learning with R* (2nd ed.), Manning, 2022.
+- Chollet & Kalinowski, *Deep Learning with R* (3rd ed.), Manning, 2026.
 :::

@@ -150,9 +150,9 @@ mat_df <- function(m, map) {
   data.frame(row = as.vector(row(m)), col = as.vector(col(m)),
              value = as.vector(m) / max(abs(m)), map = map)
 }
-maps <- rbind(mat_df(volcano - mean(volcano), "image (centred)"),
-              mat_df(conv2d(volcano, k_vert), "vertical-edge filter"),
-              mat_df(conv2d(volcano, k_horiz), "horizontal-edge filter"))
+maps <- rbind(mat_df(volcano - mean(volcano), "image"),
+              mat_df(conv2d(volcano, k_vert), "vertical edges"),
+              mat_df(conv2d(volcano, k_horiz), "horizontal edges"))
 ggplot(maps, aes(col, row, fill = value)) +
   geom_raster() +
   facet_wrap(~ factor(map, levels = unique(map))) +
@@ -186,12 +186,20 @@ $$
 f_{ij} = g\Big(b + \sum_{a=1}^{k}\sum_{c=1}^{k}\sum_{m=1}^{C} W_{acm}\, x_{i+a-1,\, j+c-1,\, m}\Big),
 $$
 
-with activation $g$. Stacking the $F$ maps gives the layer's output, of shape (height, width, $F$). Each output value depends only on a $k \times k$ patch of the input: its **receptive field**. After a pooling step and another 3 × 3 convolution, a value depends on an 8 × 8 patch of the original image, and so on — this is how depth builds the hierarchy from edges to objects. **Batch normalisation** (`layer_batch_normalization()`), used in the original version of this lesson, standardises each channel's values within every mini-batch and then rescales them with two learned parameters per channel; it often makes deeper CNNs train faster and more stably.
+with activation $g$. Stacking the $F$ maps gives the layer's output, of shape (height, width, $F$). Each output value depends only on a $k \times k$ patch of the input: its **receptive field**. After a pooling step and another 3 × 3 convolution, a value depends on an 8 × 8 patch of the original image, and so on — this is how depth builds the hierarchy from edges to objects. **Batch normalisation** (`layer_batch_normalization()`) standardises each channel's values within every mini-batch and then rescales them with two learned parameters per channel; it often makes deeper CNNs train faster and more stably.
 :::
 
 ## 4. The data: Fashion-MNIST
 
 Fashion-MNIST (Xiao, Rasul & Vollgraf, 2017) contains 70,000 greyscale images of 28 × 28 pixels, each showing one of 10 kinds of clothing. It was designed as a harder drop-in replacement for the classic handwritten-digit dataset MNIST (`dataset_mnist()`), which has exactly the same format.
+
+```{r}
+#| label: download
+#| include: false
+#| eval: !expr has_keras
+# first use: download the data here, so that no progress bar is printed below
+invisible(dataset_fashion_mnist())
+```
 
 ```{r}
 #| label: import
@@ -218,10 +226,10 @@ image_df <- function(x, ids, labels = ids) {
                col = as.vector(col(pix)), value = as.vector(pix))
   }))
 }
-plot_images <- function(df) {
+plot_images <- function(df, nrow = 2) {
   ggplot(df, aes(col, row, fill = value)) +
     geom_raster() +
-    facet_wrap(~ label, nrow = 2) +
+    facet_wrap(~ label, nrow = nrow) +
     scale_y_reverse() +
     scale_fill_gradient(low = "white", high = "black", guide = "none") +
     coord_equal() +
@@ -349,7 +357,7 @@ bind_rows(dense = as.data.frame(history_dense),
 
 ## 7. Test accuracy and the confusion matrix
 
-We compute predictions once and derive everything from them. (The original lesson printed the output of `evaluate()` with the wrong labels, so its test *accuracy* of 0.94 appeared as a "loss". In keras3, `evaluate()` returns a **named** list; computing the accuracy from the predictions, as here, avoids the problem entirely.)
+We compute predictions once and derive everything from them. (`evaluate()` would also return the test loss and accuracy, as a **named** list: always read them by name, not by position.)
 
 ```{r}
 #| label: predict
@@ -390,16 +398,17 @@ Numbers tell us *how often* the model is wrong; images tell us *why*. Here are t
 
 ```{r}
 #| label: fig-errors
-#| fig-cap: "The 12 most confident mistakes of the CNN: true class, predicted class and predicted probability."
+#| fig-cap: "The 12 most confident mistakes of the CNN. Above each image: the true class, then the predicted class and its probability."
+#| fig-height: 6.5
 #| eval: !expr has_keras
 wrong <- which(pred_cnn$class != y_test)
 conf_wrong <- pred_cnn$probs[cbind(wrong, pred_cnn$class[wrong] + 1)]
 top_wrong <- wrong[order(conf_wrong, decreasing = TRUE)][1:12]
-labels <- sprintf("%d. true: %s\npred: %s (%.2f)", seq_along(top_wrong),
+labels <- sprintf("%d. %s\nas %s (%.2f)", seq_along(top_wrong),
                   class_names[y_test[top_wrong] + 1],
                   class_names[pred_cnn$class[top_wrong] + 1],
                   sort(conf_wrong, decreasing = TRUE)[1:12])
-plot_images(image_df(x_test[, , , 1], top_wrong, labels))
+plot_images(image_df(x_test[, , , 1], top_wrong, labels), nrow = 3)
 ```
 
 Some mistakes are genuinely ambiguous (a shirt without visible buttons *is* hard to tell from a top), and some look like **labelling errors** in the data. Inspecting errors this way is the image counterpart of looking at residuals in regression: it tells you whether more data, a different architecture or better labels would help.
@@ -458,12 +467,26 @@ comparison <- tibble::tibble(
 comparison
 ```
 
+```{r}
+#| label: aug-verdict
+#| include: false
+#| eval: !expr has_keras
+aug_gain <- 100 * (comparison$accuracy[3] - comparison$accuracy[2])
+aug_verdict <- if (aug_gain < -0.5) {
+  "Here augmentation made this small network **worse**: it is a tool to be tested, not a guaranteed improvement."
+} else if (aug_gain <= 0.5) {
+  "The difference is within run-to-run variation: here augmentation made **no real difference**."
+} else {
+  "Here augmentation **helped**."
+}
+```
+
 ::: {.callout-tip .read-output}
 ## How to read this output
 
 - The augmentation layers have no parameters, so the two CNNs have the same size.
-- Augmented training usually needs **more epochs**, because each epoch shows harder, varied images; training stopped after `r show_num(comparison$epochs[3], 0)` epochs versus `r show_num(comparison$epochs[2], 0)` without augmentation.
-- Test accuracy: `r show_num(comparison$accuracy[3])` with augmentation versus `r show_num(comparison$accuracy[2])` without. On Fashion-MNIST, where all images are centred and similarly sized, the gain is often small (or even absent for a small network); augmentation matters most when the training set is small or real images vary more than the training images. A difference of a few tenths of a percentage point is within run-to-run variation.
+- Each epoch of augmented training shows harder, varied images, so learning is slower and the validation loss more irregular; early stopping ended the training after `r show_num(comparison$epochs[3], 0)` epochs, versus `r show_num(comparison$epochs[2], 0)` without augmentation. With a longer `patience` the augmented network would have more time to improve.
+- Test accuracy: `r show_num(comparison$accuracy[3])` with augmentation versus `r show_num(comparison$accuracy[2])` without. `r show_num(aug_verdict)` All Fashion-MNIST images are centred and similarly sized, so shifts and zooms prepare the network for variations that never occur in the test set. Augmentation matters most when the training set is small, or when real images vary more than the training images.
 :::
 
 ::: {.callout-warning .pitfall}
@@ -533,7 +556,7 @@ Convolution: $32 - 5 + 1 = 28$ → (28, 28, 16), with $5 \cdot 5 \cdot 3 \cdot 1
 :::
 
 ::: {.exercise}
-[★★]{.stars} **Exercise 4 — the original lesson's deeper CNN.** The original version of this lesson used two blocks of (conv → batch normalisation → ReLU) × 2, each followed by max pooling and dropout, `padding = "same"`, and a dense layer of 128 units. Build it, train it with `fit_image_model()`, and add it to `comparison`. How many parameters does it have, and is the gain in test accuracy worth it?
+[★★]{.stars} **Exercise 4 — a deeper CNN.** A larger network has two blocks of (conv → batch normalisation → ReLU) × 2, each followed by max pooling and dropout, `padding = "same"`, and a dense layer of 128 units. Build it, train it with `fit_image_model()`, and add it to `comparison`. How many parameters does it have, and is the gain in test accuracy worth it?
 
 ::: {.callout-tip collapse="true"}
 ## Solution
@@ -574,7 +597,7 @@ per_class <- function(pred) {
 round(cbind(dense = per_class(pred_dense), cnn = per_class(pred_cnn),
             gain = per_class(pred_cnn) - per_class(pred_dense)), 3)
 ```
-The largest gains are usually for the upper-body garments (Shirt, Pullover, Coat, T-shirt/top), which differ in local details — collars, buttons, zips, sleeve edges — that convolutional filters detect wherever they are. Classes with a distinctive overall silhouette (Trouser, Bag) are already easy for the dense network.
+The largest gains are usually for upper-body garments such as Pullover, Shirt and Coat, which differ in local details — collars, buttons, zips, sleeve edges — that convolutional filters detect wherever they are. Classes with a distinctive overall silhouette (Trouser, Bag) are already easy for the dense network.
 :::
 :::
 
@@ -611,5 +634,5 @@ Only the import line, `class_names` and the augmentation block change (drop `lay
 - keras3, "Image classification from scratch" and other examples, <https://keras3.posit.co/articles/>
 - James et al., *An Introduction to Statistical Learning* (2e), section 10.3 "Convolutional neural networks", <https://www.statlearning.com>
 - Xiao, Rasul & Vollgraf (2017), Fashion-MNIST, <https://github.com/zalandoresearch/fashion-mnist>
-- Chollet, Kalinowski & Allaire, *Deep Learning with R* (2nd ed.), Manning, 2022, chapters 8–9.
+- Chollet & Kalinowski, *Deep Learning with R* (3rd ed.), Manning, 2026.
 :::

@@ -58,7 +58,7 @@ The model chunks need **keras3** and a backend (see [lesson 61](61-dl-setup.qmd)
 
 An electricity grid must produce, at every moment, as much power as people consume; storing electricity is expensive. Operators therefore forecast demand hour by hour. The **past of the series itself** is the main source of information: demand at 6 pm today looks a lot like demand at 5 pm today and at 6 pm yesterday.
 
-The original version of this lesson used an hourly series from a US grid operator downloaded from a third-party website. Here we use a similar, stable source that installs with R: the half-hourly electricity demand of the state of **Victoria (Australia), 2012–2014**, from the `tsibbledata` package, aggregated to hours.
+We use a series that installs with an R package: the half-hourly electricity demand of the state of **Victoria (Australia), 2012–2014**, from the `tsibbledata` package, aggregated to hours.
 
 ## 2. The data
 
@@ -75,7 +75,7 @@ nrow(elec)
 range(elec$date)
 ```
 
-Each row is now one hour: `demand` is the total demand in that hour (MWh) and `temp` the mean temperature in Melbourne. Always sort a time series by time before doing anything else — the original lesson's data were not in chronological order, which silently scrambled every window.
+Each row is now one hour: `demand` is the total demand in that hour (MWh) and `temp` the mean temperature in Melbourne. Always sort a time series by time before doing anything else — rows out of order would silently scramble every window.
 
 ```{r}
 #| label: fig-series
@@ -153,7 +153,7 @@ w_test  <- make_windows(z, (valid_end + 1):n, L)
 dim(w_train$X)
 ```
 
-(The original lesson built the test windows from the training and validation values by mistake, so its "test" score was computed on data the model had already seen. Indexing by target hour, as here, avoids that error.)
+Indexing the windows by their **target hour**, as here, guarantees that the targets of the test set are exactly the test observations.
 
 ## 5. Baselines: how good is "no model"?
 
@@ -196,7 +196,7 @@ score(forecasts)
 ## How to read this output
 
 - **RMSE** (root mean squared error) and **MAE** (mean absolute error) are in the units of the data, MWh per hour; lower is better. RMSE penalises large errors more.
-- One hour ahead, demand changes slowly, so even the naive forecast is not bad. The seasonal-naive forecasts are worse here because a day (or week) is long enough for weather to change.
+- One hour ahead, demand changes slowly, so even the naive forecast is not bad. The seasonal-naive forecasts are worse here: a day (or a week) is long enough for the weather to change, and "same hour yesterday" also compares Mondays with Sundays.
 - The linear AR(48) model combines all 48 lags with estimated weights and is a demanding benchmark: RMSE `r round(score(forecasts) |> filter(method == "ar_48") |> pull(rmse))` versus `r round(score(forecasts) |> filter(method == "naive") |> pull(rmse))` for the naive forecast.
 :::
 
@@ -264,7 +264,7 @@ set_random_seed(123)
 lstm <- keras_model_sequential(input_shape = c(L, 1)) |>
   layer_lstm(units = 32) |>
   layer_dense(units = 1)
-lstm |> compile(optimizer = optimizer_adam(learning_rate = 1e-3),
+lstm |> compile(optimizer = optimizer_adam(learning_rate = 3e-3),
                 loss = "mse", metrics = list("mae"))
 lstm
 ```
@@ -273,20 +273,20 @@ lstm
 #| label: fit-lstm
 #| eval: !expr has_keras
 callbacks <- list(
-  callback_early_stopping(monitor = "val_loss", patience = 5,
+  callback_early_stopping(monitor = "val_loss", patience = 10,
                           restore_best_weights = TRUE),
   callback_reduce_lr_on_plateau(monitor = "val_loss", factor = 0.5,
-                                patience = 3)
+                                patience = 4)
 )
 history <- lstm |> fit(
   x = w_train$X, y = w_train$y,
   validation_data = list(w_valid$X, w_valid$y),
-  epochs = 30, batch_size = 128,
+  epochs = 100, batch_size = 128,
   callbacks = callbacks, verbose = 0
 )
 ```
 
-Two callbacks: early stopping as in [lesson 62](62-dnn-tabular.qmd), and `callback_reduce_lr_on_plateau()`, which halves the learning rate when the validation loss stalls — smaller steps often help in the final phase.
+Two callbacks: early stopping as in [lesson 62](62-dnn-tabular.qmd), and `callback_reduce_lr_on_plateau()`, which halves the learning rate when the validation loss stalls — smaller steps often help in the final phase. Training takes a minute or more: this network needs many epochs.
 
 You may wonder whether `fit()` should shuffle the windows: it does by default, and that is fine. Each window carries its own history, so the *order of the examples* in training does not matter. What must respect time is the **split** (Section 3), not the order of mini-batches.
 
@@ -298,8 +298,23 @@ as.data.frame(history) |>
   filter(!is.na(value), metric == "loss") |>
   ggplot(aes(epoch, value, colour = data)) +
   geom_line(linewidth = 0.8) +
-  labs(x = "Epoch", y = "MSE (standardised)", colour = NULL)
+  scale_y_log10() +
+  labs(x = "Epoch", y = "MSE (standardised, log scale)", colour = NULL)
 ```
+
+The vertical axis is logarithmic, because the loss falls very quickly at first and then slowly for a long time. On an ordinary scale the curve looks flat after a few epochs, and it is tempting to stop there. Let us translate the validation loss into MWh and compare it with AR(48) on the **same validation period**:
+
+```{r}
+#| label: epochs-matter
+#| eval: !expr has_keras
+val_rmse <- sqrt(history$metrics$val_loss) * sdv        # back to MWh
+ar_val   <- to_mwh(predict(ar_fit, newdata = lag_df(w_valid)))
+c(lstm_epoch_10 = val_rmse[10], lstm_epoch_30 = val_rmse[30],
+  lstm_best = min(val_rmse),
+  ar_48 = sqrt(mean((ar_val - elec$demand[(train_end + 1):valid_end])^2)))
+```
+
+A network stopped too early is **undertrained**, and comparing it with a fully fitted linear model would be unfair to the network. The opposite is equally unfair: tuning the network for hours against a baseline nobody has looked at.
 
 ## 9. Evaluation on the test period
 
@@ -311,23 +326,38 @@ scores <- score(forecasts)
 scores
 ```
 
+```{r}
+#| label: lstm-verdict
+#| include: false
+#| eval: !expr has_keras
+rmse_of <- function(m) scores$rmse[scores$method == m]
+lstm_verdict <- if (rmse_of("lstm") > rmse_of("ar_48")) {
+  "In this run the linear model **wins**. One hour ahead, most of the predictable structure of this series is linear, and the flexible model gets nothing back for its flexibility. The LSTM still beats the naive forecasts easily: judged against those alone, it would have looked like a success."
+} else {
+  sprintf("In this run the LSTM **wins**, with an RMSE %.0f%% lower: the series contains some non-linear structure that it can use. Keep the size of the gain in perspective, though: the linear model already removes %.0f%% of the error of the naive forecast. Most of what can be predicted one hour ahead is linear, and whether the rest is worth a slower, less transparent model depends on what an error costs.",
+          100 * (1 - rmse_of("lstm") / rmse_of("ar_48")),
+          100 * (1 - rmse_of("ar_48") / rmse_of("naive")))
+}
+```
+
 ::: {.callout-tip .read-output}
 ## How to read this output
 
-The table ranks all methods by test RMSE (MWh per hour, July–December 2014). The LSTM's RMSE is `r show_num(scores$rmse[scores$method == "lstm"], 0)`, against `r round(score(forecasts) |> filter(method == "ar_48") |> pull(rmse))` for the linear AR(48) and `r round(score(forecasts) |> filter(method == "naive") |> pull(rmse))` for the naive forecast. The important comparison is with **AR(48)**: it uses exactly the same 48 inputs, and is fitted in a fraction of a second. If the LSTM's advantage is small, the honest conclusion is that, for one-hour-ahead forecasts of this series, most of the predictable structure is linear.
+The table ranks all methods by test RMSE (MWh per hour, July–December 2014). The LSTM's RMSE is `r show_num(scores$rmse[scores$method == "lstm"], 0)`, against `r round(score(forecasts) |> filter(method == "ar_48") |> pull(rmse))` for the linear AR(48) and `r round(score(forecasts) |> filter(method == "naive") |> pull(rmse))` for the naive forecast. The important comparison is with **AR(48)**: it uses exactly the same 48 inputs, and is fitted in a fraction of a second. `r show_num(lstm_verdict)`
 :::
 
 ```{r}
 #| label: fig-forecast
-#| fig-cap: "The first week of the test period: observed demand and one-step-ahead forecasts."
+#| fig-cap: "The first three days of the test period: observed demand (points) and one-step-ahead forecasts (lines)."
 #| eval: !expr has_keras
 forecasts |>
   mutate(time = elec$time[test_idx]) |>
-  slice_head(n = 168) |>
+  slice_head(n = 72) |>
   select(time, truth, lstm, ar_48) |>
-  pivot_longer(-time, names_to = "series", values_to = "mwh") |>
-  ggplot(aes(time, mwh, colour = series)) +
-  geom_line(linewidth = 0.7) +
+  pivot_longer(c(lstm, ar_48), names_to = "model", values_to = "mwh") |>
+  ggplot(aes(time)) +
+  geom_line(aes(y = mwh, colour = model), linewidth = 0.7) +
+  geom_point(aes(y = truth), size = 1.3) +
   labs(x = NULL, y = "MWh per hour", colour = NULL)
 ```
 
@@ -339,7 +369,8 @@ forecasts |>
 3. **Unsorted data.** Sort by time first; one swapped block corrupts every window that contains it.
 4. **Building validation or test windows from the wrong segment.** Index windows by target time and check that the targets of the test set are exactly the test observations.
 5. **No baselines.** A "good-looking" forecast plot means little if the naive forecast looks just as good. Always report naive, seasonal-naive and a linear model.
-6. **Reporting errors on the standardised scale only.** Transform back to the original units before interpreting RMSE and MAE.
+6. **Stopping the network too early.** A loss curve that looks flat may still be falling: use a log scale, and let early stopping decide.
+7. **Reporting errors on the standardised scale only.** Transform back to the original units before interpreting RMSE and MAE.
 :::
 
 ## 10. Check your understanding
@@ -402,23 +433,23 @@ set_random_seed(123)
 lstm2 <- keras_model_sequential(input_shape = c(L, 2)) |>
   layer_lstm(units = 32) |>
   layer_dense(units = 1)
-lstm2 |> compile(optimizer = optimizer_adam(1e-3), loss = "mse")
+lstm2 |> compile(optimizer = optimizer_adam(3e-3), loss = "mse")
 lstm2 |> fit(w2_train$X, w2_train$y,
              validation_data = list(w2_valid$X, w2_valid$y),
-             epochs = 30, batch_size = 128, callbacks = callbacks, verbose = 0)
+             epochs = 100, batch_size = 128, callbacks = callbacks, verbose = 0)
 forecasts$lstm_temp <- to_mwh(as.vector(predict(lstm2, w2_test$X, verbose = 0)))
 score(forecasts)
 ```
-`array(c(A, B), dim = c(n, L, 2))` stacks the two `n × L` matrices as the two features. Temperature mainly helps when it changes quickly (hot afternoons); for one hour ahead the gain is often modest because recent demand already reflects the weather. (Here we use the *observed* past temperatures only, so there is no leakage.)
+`array(c(A, B), dim = c(n, L, 2))` stacks the two `n × L` matrices as the two features. Temperature mainly helps when it changes quickly (hot afternoons); for one hour ahead the gain is often modest, or absent, because recent demand already reflects the weather. (Here we use the *observed* past temperatures only, so there is no leakage.)
 :::
 :::
 
 ::: {.exercise}
-[★★]{.stars} **Exercise 4 — debug the split.** A student builds all windows first and then uses `rsample::initial_split(prop = 0.8)` on the rows of the window table. Their LSTM test RMSE is much lower than yours. Explain what went wrong.
+[★★]{.stars} **Exercise 4 — debug the split.** A student builds all windows first and then takes a random 80% of the rows of the window table, with `sample()`, as training set. Their LSTM test RMSE is much lower than yours. Explain what went wrong.
 
 ::: {.callout-tip collapse="true"}
 ## Solution
-A random split puts windows from the same days in both training and test sets. Neighbouring windows overlap in 47 of their 48 values, and the target of one window is an input of the next, so the model has effectively seen the test targets during training. The test error is optimistic. Split by time (Section 3), or use time-series resampling such as `rsample::sliding_period()` / rolling-origin evaluation.
+A random split puts windows from the same days in both training and test sets. Neighbouring windows overlap in 47 of their 48 values, and the target of one window is an input of the next, so the model has effectively seen the test targets during training. The test error is optimistic. Split by time (Section 3), or use **rolling-origin evaluation**: repeat the fit several times, each time training up to a later date and testing on the period right after it.
 :::
 :::
 
@@ -437,8 +468,26 @@ make_windows_h <- function(series, target_idx, L, h) {
 wh_train <- make_windows_h(z, (L + h):train_end, L, h)
 wh_valid <- make_windows_h(z, (train_end + 1):valid_end, L, h)
 wh_test  <- make_windows_h(z, (valid_end + 1):n, L, h)
+
+ar_h <- lm(y ~ ., data = cbind(y = wh_train$y, lag_df(wh_train)))
+
+set_random_seed(123)
+lstm_h <- keras_model_sequential(input_shape = c(L, 1)) |>
+  layer_lstm(units = 32) |>
+  layer_dense(units = 1)
+lstm_h |> compile(optimizer = optimizer_adam(3e-3), loss = "mse")
+lstm_h |> fit(wh_train$X, wh_train$y,
+              validation_data = list(wh_valid$X, wh_valid$y),
+              epochs = 100, batch_size = 128, callbacks = callbacks, verbose = 0)
+
+score(tibble(
+  truth        = elec$demand[test_idx],
+  seasonal_day = elec$demand[test_idx - 24],
+  ar_48        = to_mwh(predict(ar_h, newdata = lag_df(wh_test))),
+  lstm         = to_mwh(as.vector(predict(lstm_h, wh_test$X, verbose = 0)))
+))
 ```
-Then refit the same LSTM and `lm()` on these windows. The seasonal-naive forecast is `elec$demand[test_idx - 24]`. Day-ahead is harder because the most informative values (the last few hours) are no longer available, and weather can change within a day; errors are much larger for all methods, and this is where non-linear models and extra inputs (forecast temperature, calendar effects such as weekends and holidays) usually matter more.
+Day-ahead is harder because the most informative values (the last few hours) are no longer available, and weather can change within a day; errors are much larger for all methods. The gap between the LSTM and the linear model can also change. This is where non-linear models and extra inputs (forecast temperature, calendar effects such as weekends and holidays) start to matter.
 :::
 :::
 

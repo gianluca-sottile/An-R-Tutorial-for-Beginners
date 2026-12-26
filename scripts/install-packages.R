@@ -34,8 +34,7 @@ core <- c(
 )
 
 # Optional deep-learning track (lesson 61 explains the extra set-up)
-deep_learning <- c("keras3", "reticulate", "tsibbledata", "Matrix",
-                   "tidymodels")   # lesson 62 uses recipes, parsnip and yardstick
+deep_learning <- c("keras3", "reticulate", "tsibbledata", "Matrix")
 
 install_if_missing <- function(pkgs) {
   missing <- setdiff(pkgs, rownames(installed.packages()))

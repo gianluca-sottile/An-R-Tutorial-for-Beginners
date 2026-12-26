@@ -65,6 +65,15 @@ The simplest approach ignores word order: count which words appear (a **bag of w
 The IMDB dataset (Maas et al., 2011) ships with keras: 25,000 training and 25,000 test reviews, half positive and half negative. The reviews are already **tokenised**: each word has been replaced by an integer id, with frequent words getting small ids. We keep only the 10,000 most frequent words; rarer words become a special "unknown" id.
 
 ```{r}
+#| label: download
+#| include: false
+#| eval: !expr has_keras
+# first use: download the data here, so that no progress bar is printed below
+invisible(dataset_imdb(num_words = 100))
+invisible(dataset_imdb_word_index())
+```
+
+```{r}
 #| label: import
 #| eval: !expr has_keras
 max_words <- 10000
@@ -368,7 +377,7 @@ as.data.frame(gru_run$history) |>
   labs(x = "Epoch", y = NULL, colour = NULL)
 ```
 
-Text models overfit quickly: the training loss keeps falling while the validation loss typically reaches its minimum after only a few epochs. Training stopped after `r show_num(length(gru_run$history$metrics$loss), 0)` epochs (`r show_num(gru_run$seconds, 0)` seconds on the instructor's laptop CPU).
+Text models overfit quickly: the training loss keeps falling while the validation loss typically reaches its minimum after only a few epochs. Training stopped after `r show_num(length(gru_run$history$metrics$loss), 0)` epochs (`r show_num(gru_run$seconds, 0)` seconds on the computer that produced this page).
 
 Now the LSTM, with the same seed, data, settings and early stopping:
 
@@ -407,8 +416,8 @@ results
 ## How to read this output
 
 - `params` is the number of non-zero word coefficients for the lasso and the number of weights for the networks. `seconds` is the training time (the lasso path is not timed; it takes well under a minute).
-- Test AUC: bag of words `r show_num(results$auc[1])`, GRU `r show_num(results$auc[2])`, LSTM `r show_num(results$auc[3])`. With 25,000 test reviews, differences in the second decimal are real; differences in the third decimal are within run-to-run variation (lesson 61, Section 8).
-- The usual finding on these data is that GRU and LSTM perform very similarly, and that the bag-of-words lasso is **close** to both. Reading in order helps with phrases like "not good", but much of the sentiment is carried by individual words. The network also sees only the last 200 words of each review.
+- Test AUC: bag of words `r show_num(results$auc[1])`, GRU `r show_num(results$auc[2])`, LSTM `r show_num(results$auc[3])`. The highest belongs to: **`r show_num(gsub("_", " ", results$model[which.max(results$auc)]))`**. With 25,000 test reviews the *sampling* error of an AUC is tiny (a few thousandths), but the networks also carry *training* variability: another seed can move their AUC by a hundredth or more (lesson 61, Section 8). One run cannot rank GRU and LSTM.
+- The bag-of-words lasso is a **strong** competitor on these data. Reading in order helps with phrases like "not good", but much of the sentiment is carried by individual words. The networks also start with two handicaps: they must learn hundreds of thousands of weights from about `r show_num(format(nrow(X_tr), big.mark = ","))` reviews, and they see only the last 200 words of each. Networks that clearly beat the lasso on text usually start from word vectors or whole models **pre-trained** on much larger collections.
 :::
 
 ## 10. From probabilities to decisions
@@ -433,7 +442,7 @@ c(accuracy = (tp + tn) / sum(cm), precision = precision, recall = recall,
 ::: {.callout-warning .pitfall}
 ## Common pitfalls
 
-1. **Skipping the bag-of-words baseline.** A penalised linear model on word counts is fast, interpretable and often nearly as good as a recurrent network.
+1. **Skipping the bag-of-words baseline.** A penalised linear model on word counts is fast, interpretable and often as good as a recurrent network, or better.
 2. **Forgetting what padding and truncation do.** With `maxlen = 200` the model never sees the beginning of long reviews; with post-padding, an RNN's final state is reached after a long run of zeros.
 3. **Choosing the penalty, the threshold or the number of epochs on the test set.** All tuning uses the validation set.
 4. **Expecting the GRU to beat the LSTM (or vice versa).** They usually perform similarly; compare them with the same data, seed and early stopping.
@@ -479,7 +488,7 @@ Default ("pre"): rows `0 4 8` and `3 5 7`. With `padding = "post", truncating = 
 :::
 
 ::: {.exercise}
-[★]{.stars} **Exercise 2 — count the parameters.** The original version of this lesson used a 128-dimensional embedding followed by `layer_bidirectional(layer_gru(units = 64))`, which runs one GRU left-to-right and one right-to-left and concatenates their final states. How many parameters does the bidirectional layer have, and what is its output size?
+[★]{.stars} **Exercise 2 — count the parameters.** A larger model has a 128-dimensional embedding followed by `layer_bidirectional(layer_gru(units = 64))`, which runs one GRU left-to-right and one right-to-left and concatenates their final states. How many parameters does the bidirectional layer have, and what is its output size?
 
 ::: {.callout-tip collapse="true"}
 ## Solution
@@ -488,7 +497,7 @@ One GRU: $3\,(64 \cdot (64 + 128) + 2 \cdot 64) = 3 \cdot 12{,}416 = 37{,}248$. 
 :::
 
 ::: {.exercise}
-[★★]{.stars} **Exercise 3 — a bidirectional GRU.** Fit the original lesson's architecture (embedding 128, bidirectional GRU 64, dense 64 ReLU, dropout 0.3, sigmoid output) with the same split and early stopping, and add it to `results`. Is the extra size worth it?
+[★★]{.stars} **Exercise 3 — a bidirectional GRU.** Fit the larger architecture of Exercise 2 (embedding 128, bidirectional GRU 64, dense 64 ReLU, dropout 0.3, sigmoid output) with the same split and early stopping, and add it to `results`. Is the extra size worth it?
 
 ::: {.callout-tip collapse="true"}
 ## Solution
@@ -520,11 +529,11 @@ set_random_seed(123)
 gru_ts <- keras_model_sequential(input_shape = c(L, 1)) |>
   layer_gru(units = 32) |>
   layer_dense(units = 1)
-gru_ts |> compile(optimizer = optimizer_adam(1e-3), loss = "mse")
+gru_ts |> compile(optimizer = optimizer_adam(3e-3), loss = "mse")
 secs <- system.time(
   gru_ts |> fit(w_train$X, w_train$y,
                 validation_data = list(w_valid$X, w_valid$y),
-                epochs = 30, batch_size = 128, callbacks = callbacks, verbose = 0)
+                epochs = 100, batch_size = 128, callbacks = callbacks, verbose = 0)
 )[["elapsed"]]
 forecasts$gru <- to_mwh(as.vector(predict(gru_ts, w_test$X, verbose = 0)))
 score(forecasts)
@@ -561,7 +570,7 @@ d <- replicate(500, {
 })
 quantile(d, c(0.025, 0.975))
 ```
-With 25,000 test reviews the interval is narrow, so even a small difference can be "significant". The recommendation should weigh its size against cost: if the GRU gains only about a hundredth of AUC, the lasso — which trains in seconds, runs anywhere and shows which words drive the prediction — is a defensible choice.
+With 25,000 test reviews the interval is narrow, so even a small difference can be "significant". If the whole interval is below 0, the lasso is better on these data and the recommendation is easy. If it is above 0, weigh its size against the cost: for a gain of about a hundredth of AUC, the lasso — which trains in seconds, runs anywhere and shows which words drive the prediction — is a defensible choice.
 :::
 :::
 
@@ -578,9 +587,9 @@ With 25,000 test reviews the interval is narrow, so even a small difference can 
 | `glmnet::glmnet()` on a sparse bag of words | The baseline to beat |
 | Precision, recall, F1, threshold | Turning probabilities into decisions |
 
-- A GRU is a simplified LSTM: one state, two gates, three weight blocks; in practice the two perform similarly.
+- A GRU is a simplified LSTM: one state, two gates, three weight blocks; in practice the two often perform similarly.
 - Texts become padded sequences of ids, then dense vectors through an embedding.
-- A penalised bag-of-words model is fast, interpretable and often close to the recurrent networks; always report it.
+- A penalised bag-of-words model is fast, interpretable and often as good as the recurrent networks; always report it.
 - All tuning (penalty, epochs, threshold) uses the validation set; the test set is used once.
 
 ::: {.callout-note collapse="true" icon="false"}
@@ -589,5 +598,5 @@ With 25,000 test reviews the interval is narrow, so even a small difference can 
 - keras3, "Working with RNNs" guide, <https://keras3.posit.co/articles/working_with_rnns.html>
 - James et al., *An Introduction to Statistical Learning* (2e), section 10.5 "Recurrent neural networks" (document classification on IMDB), <https://www.statlearning.com>
 - Silge & Robinson, *Text Mining with R*, <https://www.tidytextmining.com>
-- Chollet, Kalinowski & Allaire, *Deep Learning with R* (2nd ed.), Manning, 2022, chapter 11 (text).
+- Chollet & Kalinowski, *Deep Learning with R* (3rd ed.), Manning, 2026.
 :::

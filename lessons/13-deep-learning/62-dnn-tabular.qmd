@@ -18,7 +18,7 @@ execute:
 By the end of this lesson you will be able to:
 
 - explain the training loop of a network: **loss**, **gradient descent**, **backpropagation**, **epochs** and **mini-batches**;
-- prepare a mixed numeric/categorical table for keras with a `recipes` pipeline estimated on the training set only;
+- prepare a mixed numeric/categorical table for keras with dummy variables and standardisation learned on the training set only;
 - build, compile and fit a feed-forward network with `keras_model_sequential()`, `layer_dense()`, `compile()` and `fit()`;
 - recognise **overfitting** in a learning curve and control it with **dropout**, **weight decay** and **early stopping**;
 - compare the network honestly with logistic regression and gradient boosting on a held-out test set.
@@ -40,11 +40,8 @@ show_num <- function(x, digits = 3) {
 library(dplyr)
 library(readr)
 library(ggplot2)
-library(rsample)
-library(recipes)
-library(parsnip)
-library(workflows)
-library(yardstick)
+library(xgboost)
+source(here::here("R", "ml_helpers.R"))   # the helpers written in lesson 44
 ```
 
 ```{r}
@@ -167,7 +164,7 @@ The file is **semicolon-separated** (common in countries that use the comma as d
 
 Two cleaning decisions, both row-by-row (so they can be done before splitting without leakage):
 
-- **`duration` is removed.** It is the length of the call, known only *after* the call has ended — and a customer who subscribes obviously stays on the phone longer. Using it would give an impressive but useless model (the original lesson included it; this version fixes that).
+- **`duration` is removed.** It is the length of the call, known only *after* the call has ended — and a customer who subscribes obviously stays on the phone longer. Using it would give an impressive but useless model.
 - **`pdays = -1`** means "never contacted before", not a number of days. We add an indicator `prev_contacted` and set those `pdays` to 0.
 
 ```{r}
@@ -189,33 +186,32 @@ A network needs a **validation set** while it trains (to decide when to stop and
 ```{r}
 #| label: split
 set.seed(2024)
-bank_split <- initial_validation_split(bank, prop = c(0.70, 0.15), strata = y)
-bank_train <- training(bank_split)
-bank_valid <- validation(bank_split)
-bank_test  <- testing(bank_split)
+in_train   <- stratified_split(bank$y, prop = 0.70)   # 70% for training
+bank_train <- bank[in_train, ]
+bank_rest  <- bank[-in_train, ]
+in_valid   <- stratified_split(bank_rest$y, prop = 0.50)   # half of the rest
+bank_valid <- bank_rest[in_valid, ]
+bank_test  <- bank_rest[-in_valid, ]
 c(train = nrow(bank_train), valid = nrow(bank_valid), test = nrow(bank_test))
 ```
 
-## 5. Preprocessing with a recipe
+`stratified_split()` is the function of [lesson 44](../10-ml/44-ml-workflow.qmd): it samples the rows separately among the "no" and the "yes" customers. We use it twice: once to take out the training set, once to cut the remaining rows in two halves.
 
-::: {.callout-note}
-## A different toolkit
+## 5. Preprocessing: learn on the training set, apply everywhere
 
-This optional lesson prepares the data with a few packages of the **tidymodels** family: `rsample` splits them, `recipes` does the preprocessing, `parsnip` fits the comparison models and `yardstick` computes the metrics. The logic is that of [lesson 44](../10-ml/44-ml-workflow.qmd): a *recipe* is a list of steps, `prep()` learns what they need from the training data and `bake()` applies it to any data.
-:::
-
-Networks need **numeric** inputs on **comparable scales**: a balance in thousands of euros and an indicator 0/1 would otherwise receive very different step sizes. The recipe turns each categorical variable into dummy columns, drops any column that is constant in the training data, and standardises everything — with means and standard deviations estimated **on the training set only**.
+Networks need **numeric** inputs on **comparable scales**: a balance in thousands of euros and an indicator 0/1 would otherwise receive very different step sizes. Three steps, as in [lesson 44](../10-ml/44-ml-workflow.qmd): turn each categorical variable into dummy columns with `model.matrix()`, drop any column that is constant in the training data, and standardise everything — with means and standard deviations estimated **on the training set only**.
 
 ```{r}
-#| label: recipe
-bank_rec <- recipe(y ~ ., data = bank_train) |>
-  step_dummy(all_nominal_predictors()) |>
-  step_zv(all_predictors()) |>
-  step_normalize(all_numeric_predictors())
-bank_prep <- prep(bank_rec)
+#| label: preprocess
+dummies <- function(data) model.matrix(y ~ ., data = data)[, -1]
+
+d_train <- dummies(bank_train)
+keep    <- apply(d_train, 2, sd) > 0          # drop constant columns
+centre  <- colMeans(d_train[, keep])          # learned on the training set
+spread  <- apply(d_train[, keep], 2, sd)
 
 to_matrix <- function(data) {
-  bake(bank_prep, new_data = data, all_predictors(), composition = "matrix")
+  scale(dummies(data)[, keep], center = centre, scale = spread)
 }
 x_train <- to_matrix(bank_train)
 x_valid <- to_matrix(bank_valid)
@@ -226,29 +222,27 @@ y_test  <- as.numeric(bank_test$y == "yes")
 dim(x_train)
 ```
 
-After preprocessing each customer is a row of `r ncol(x_train)` numbers. (The original lesson built the dummy columns separately on each split with `model.matrix()`; that breaks as soon as a rare category is missing from one split. A prepped recipe always produces the same columns.)
+After preprocessing each customer is a row of `r ncol(x_train)` numbers. The three matrices have the same columns because the categorical variables became factors **before** the split: each part of the data remembers all the levels, even a rare one that happens to be absent from it. With character columns, `model.matrix()` would create only the dummies of the categories it sees, and the columns might not match.
 
 ## 6. Classical baselines first
 
-Before any network, two models from earlier lessons, fitted with the **same recipe** on the training set and scored on the validation set.
+Before any network, two models from earlier lessons, fitted on the same training set and scored on the validation set. `glm()` creates its own dummy variables and does not need standardised inputs; XGBoost receives the same matrix as the network.
 
 ```{r}
 #| label: baselines
-prob_yes <- function(fit, data) predict(fit, data, type = "prob")$.pred_yes
-auc <- function(p, data) roc_auc_vec(data$y, p, event_level = "second")
-
-log_fit <- workflow(bank_rec, logistic_reg()) |>
-  fit(data = bank_train)
+log_fit <- glm(y ~ ., data = bank_train, family = binomial)
+p_log   <- function(data) predict(log_fit, data, type = "response")
 
 set.seed(2024)
-xgb_spec <- boost_tree(trees = 500, tree_depth = 3, learn_rate = 0.02) |>
-  set_engine("xgboost") |>
-  set_mode("classification")
-xgb_fit <- workflow(bank_rec, xgb_spec) |>
-  fit(data = bank_train)
+xgb_fit <- xgb.train(
+  params  = xgb.params(objective = "binary:logistic",
+                       max_depth = 3, learning_rate = 0.02),
+  data    = xgb.DMatrix(x_train, label = y_train),
+  nrounds = 500
+)
 
-c(logistic = auc(prob_yes(log_fit, bank_valid), bank_valid),
-  boosting = auc(prob_yes(xgb_fit, bank_valid), bank_valid))
+c(logistic = auc(bank_valid$y, p_log(bank_valid)),
+  boosting = auc(bank_valid$y, predict(xgb_fit, x_valid)))
 ```
 
 These are the numbers a network has to beat. Without `duration`, the problem is genuinely hard: an AUC well below 1 is expected.
@@ -390,16 +384,15 @@ Only now do we touch the test set, once, for all three models.
 #| label: test-compare
 #| eval: !expr has_keras
 p_test <- list(
-  "Logistic regression" = prob_yes(log_fit, bank_test),
-  "Gradient boosting"   = prob_yes(xgb_fit, bank_test),
+  "Logistic regression" = p_log(bank_test),
+  "Gradient boosting"   = predict(xgb_fit, x_test),
   "Neural network"      = as.vector(predict(dnn, x_test, verbose = 0))
 )
-results <- tibble(
-  model    = names(p_test),
-  roc_auc  = sapply(p_test, auc, data = bank_test),
-  log_loss = sapply(p_test, \(p) mn_log_loss_vec(bank_test$y, p,
-                                                 event_level = "second"))
-)
+test_scores <- sapply(p_test, \(p) class_metrics(bank_test$y, p))
+results <- data.frame(model    = names(p_test),
+                      roc_auc  = test_scores["roc_auc", ],
+                      log_loss = test_scores["log_loss", ],
+                      row.names = NULL)
 results
 best_model <- results$model[which.max(results$roc_auc)]
 ```
@@ -428,7 +421,7 @@ With rare positives, a 0.5 threshold usually catches only a minority of the "yes
 ## Common pitfalls
 
 1. **Leaking information through a predictor.** `duration` is only known after the outcome; including it inflates every metric. Always ask "would I know this value at prediction time?".
-2. **Scaling with the whole dataset.** Means and standard deviations must come from the training set (a prepped recipe does this). Unscaled inputs also make training slow and unstable.
+2. **Scaling with the whole dataset.** Means and standard deviations must come from the training set (Section 5). Unscaled inputs also make training slow and unstable.
 3. **Judging a network by the training loss.** Only validation (during development) and test (once, at the end) performance count.
 4. **Using `set.seed()` for keras.** It does not control the weights' initialisation or the batch shuffling; use `set_random_seed()`.
 5. **Skipping the baseline.** Without logistic regression and boosting on the same split, you cannot say whether the network was worth it.
@@ -517,13 +510,13 @@ Add the argument to the `fit()` call and recompute `pred_class` and the table. T
 [★★]{.stars} **Exercise 4 — debug the pipeline.** A student writes:
 ```r
 bank_std <- bank_raw |> mutate(across(where(is.numeric), \(v) as.numeric(scale(v))))
-split <- initial_split(bank_std)
+in_train <- sample(nrow(bank_std), 0.75 * nrow(bank_std))
 ```
 and includes `duration` as a predictor. Their network reaches a test AUC above 0.9. List the two problems and how to fix them.
 
 ::: {.callout-tip collapse="true"}
 ## Solution
-(1) **Leakage through preprocessing**: the means and standard deviations are computed on all rows, including the future test set. Fix: estimate them in a recipe prepped on the training data only. (2) **Leakage through a predictor**: `duration` is known only after the call, when the outcome is (almost) decided. Fix: remove it. The second problem is by far the bigger one and explains most of the impressive AUC. (A smaller issue: no `strata = y` in the split.)
+(1) **Leakage through preprocessing**: the means and standard deviations are computed on all rows, including the future test set. Fix: split first, compute them on the training rows, then apply them to the other rows (Section 5). (2) **Leakage through a predictor**: `duration` is known only after the call, when the outcome is (almost) decided. Fix: remove it. The second problem is by far the bigger one and explains most of the impressive AUC. (A smaller issue: the split is not stratified by `y`.)
 :::
 :::
 
@@ -536,8 +529,8 @@ and includes `duration` as a predictor. Their network reaches a test AUC above 0
 set.seed(1)
 d <- replicate(1000, {
   i <- sample(nrow(bank_test), replace = TRUE)
-  auc(p_test[["Neural network"]][i], bank_test[i, ]) -
-    auc(p_test[["Gradient boosting"]][i], bank_test[i, ])
+  auc(bank_test$y[i], p_test[["Neural network"]][i]) -
+    auc(bank_test$y[i], p_test[["Gradient boosting"]][i])
 })
 quantile(d, c(0.025, 0.975))
 ```
@@ -547,10 +540,10 @@ Resampling the *same* customers for both models (a paired bootstrap, see [lesson
 
 ## Summary
 
-| Step | keras3 / tidymodels code |
+| Step | Code |
 |---|---|
-| Split with validation set | `initial_validation_split(data, prop = c(0.7, 0.15), strata = y)` |
-| Preprocess on training only | `recipe()` with `step_dummy()`, `step_zv()`, `step_normalize()`; then `prep()` and `bake(..., composition = "matrix")` |
+| Split with validation set | `stratified_split()` twice: 70% training, then half and half |
+| Preprocess on training only | `model.matrix()`, then `scale(x, center = , scale = )` with the training means and standard deviations |
 | Define the network | `keras_model_sequential(input_shape = p)`, then add `layer_dense()` and `layer_dropout()` with the pipe |
 | Weight decay | `kernel_regularizer = regularizer_l2(1e-4)` |
 | Loss, optimiser, metrics | `compile(optimizer = optimizer_adam(), loss = "binary_crossentropy", metrics = list(metric_auc()))` |
@@ -570,6 +563,6 @@ Resampling the *same* customers for both models (a paired bootstrap, see [lesson
 
 - keras3, "Getting started" and "The Sequential model" guides, <https://keras3.posit.co/articles/>
 - James et al., *An Introduction to Statistical Learning* (2e), section 10.7 "Fitting a neural network", <https://www.statlearning.com>
-- Kuhn & Silge, *Tidy Modeling with R*, chapter 8 "Feature engineering with recipes", <https://www.tmwr.org>
+- Chollet & Kalinowski, *Deep Learning with R* (3rd ed.), Manning, 2026.
 - Moro, Cortez & Rita (2014), the bank-marketing data, UCI Machine Learning Repository, <https://archive.ics.uci.edu/dataset/222/bank+marketing>
 :::
