@@ -51,7 +51,16 @@ quarto preview
 quarto render
 ```
 
-**Computations are frozen.** `execute: freeze: auto` stores every result in `_freeze/`; commit it with your `.qmd` changes. The GitHub Action (`.github/workflows/publish.yml`) then builds the site *without running R*, so heavy lessons (e.g. deep learning) only ever run on your machine. Deep-learning lessons use `freeze: true` and are re-run only when you delete their folder in `_freeze/`.
+**Computations are frozen.** `execute: freeze: auto` stores every result in `_freeze/`; commit it with your `.qmd` changes. The GitHub Action (`.github/workflows/publish.yml`) then builds the site *without running R*, so heavy lessons (e.g. deep learning) only ever run on your machine.
+
+**Deep-learning lessons (61–66)** use `freeze: true`: a full render never re-runs them. After editing one, run it on a computer with R, Quarto and Keras, then commit the lesson together with `_freeze/`:
+
+```bash
+bash scripts/render-deep-learning.sh        # all six lessons
+bash scripts/render-deep-learning.sh 64     # only lesson 64
+```
+
+The script installs the missing R packages, checks that Keras works and stops without changing anything if it does not.
 
 Repository layout:
 
@@ -59,13 +68,16 @@ Repository layout:
 _quarto.yml           site configuration, navigation
 index.qmd, setup.qmd, learning-path.qmd, glossary.qmd, about.qmd
 lessons/              73 lessons, one folder per module
-assets/               theme (SCSS) and custom CSS
+it/                   Italian version (same file names; no deep-learning track)
+assets/               theme (SCSS), custom CSS, language switch and icon tags
 _common.R             options and ggplot theme shared by all lessons
+R/                    ml_helpers.R, the functions written in lesson 44 and reused later
+_freeze/              stored results of every lesson (commit it)
 data/                 datasets used in lessons (see data/README.md)
-images/               figures and logo
-scripts/              install-packages.R
+images/               figures, logo and Home Screen icons
+scripts/              install-packages.R, render-deep-learning.sh
 _legacy/              the previous R Markdown version (not rendered)
-_dev/                 authoring guide for lessons (not rendered)
+_dev/                 authoring and translation guides (not rendered)
 ```
 
 Old lesson URLs (`R-course_lesson-N.html`) redirect automatically to the new pages.
