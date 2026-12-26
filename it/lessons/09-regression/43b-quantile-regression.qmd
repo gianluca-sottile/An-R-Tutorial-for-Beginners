@@ -1,0 +1,365 @@
+---
+title: "Regressione quantilica"
+subtitle: "Modellare l'intera distribuzione, non solo la media"
+description: "Stima i quantili condizionati con quantreg, comprendi la funzione di perdita, leggi un coefficiente come funzione di tau, verifica se le pendenze cambiano tra i quantili, e riconosci e gestisci l'incrocio dei quantili."
+---
+
+::: {.lesson-meta}
+[Livello 4 · Modelli e apprendimento]{.level-4} [⏱ ~90 min]{} [Prerequisiti: [Regressione multipla](39-multiple-regression.qmd), [Statistiche di sintesi](../05-descriptive/22-summary-statistics.qmd)]{}
+:::
+
+::: {.callout-note .objectives}
+## Obiettivi di apprendimento
+
+Al termine di questa lezione sarai in grado di:
+
+- spiegare che cos'è un **quantile condizionato** e quando dice più di una media;
+- descrivere la **funzione di perdita** (*check loss*) e perché produce i quantili;
+- stimare e interpretare modelli con `rq()`, per uno o più quantili;
+- verificare se una pendenza **cambia** lungo la distribuzione;
+- individuare l'**incrocio dei quantili** e indicare i principali rimedi.
+:::
+
+```{r}
+#| label: setup
+#| include: false
+source(here::here("_common.R"))
+```
+
+```{r}
+#| label: packages
+library(quantreg)
+library(ggplot2)
+```
+
+## 1. Quando la media nasconde la storia
+
+Nel 1857 Ernst Engel studiò quanto spendevano per il cibo (`foodexp`) 235 famiglie operaie belghe in funzione del reddito, entrambi in franchi belgi. I dati sono inclusi in **quantreg**.
+
+```{r}
+#| label: fig-engel
+#| fig-cap: "Spesa alimentare rispetto al reddito con la retta dei minimi quadrati. La dispersione verticale cresce con il reddito: la retta descrive la famiglia media, non la varietà delle famiglie."
+data(engel)
+ggplot(engel, aes(income, foodexp)) +
+  geom_point(alpha = 0.5) +
+  geom_smooth(method = "lm", formula = y ~ x, se = FALSE) +
+  labs(x = "Reddito familiare", y = "Spesa alimentare")
+```
+
+Le famiglie povere si somigliano tutte; quelle più ricche sono molto diverse tra loro. Per `lm()` è un'*assunzione violata* (varianza costante) da riparare. La regressione quantilica la considera **informazione**: come si lega il reddito alla spesa alimentare per le famiglie parsimoniose, per quelle tipiche, per quelle che spendono molto?
+
+## 2. L'idea: una retta con una data quota di punti sotto
+
+Il quantile di ordine $\tau$ è il valore sotto il quale si trova una proporzione $\tau$ della distribuzione; $\tau = 0.5$ è la mediana. Un quantile **condizionato** è la stessa cosa tra le famiglie con un dato reddito. Assumiamo che sia lineare:
+
+$$
+Q_{Y \mid x}(\tau) = \beta_0(\tau) + \beta_1(\tau)\, x .
+$$
+
+I coefficienti dipendono da $\tau$ perché ogni quantile ha la sua retta. Non si assumono né normalità né varianza costante.
+
+```{r}
+#| label: fit-three
+taus <- c(0.1, 0.5, 0.9)
+fit3 <- rq(foodexp ~ income, tau = taus, data = engel)
+coef(fit3)
+```
+
+```{r}
+#| label: fig-three-lines
+#| fig-cap: "Rette di regressione quantilica per tau = 0.1, 0.5 e 0.9. Si aprono a ventaglio: il reddito conta di più per chi spende molto."
+lines_df <- data.frame(tau = factor(taus), intercept = coef(fit3)[1, ],
+                       slope = coef(fit3)[2, ])
+ggplot(engel, aes(income, foodexp)) +
+  geom_point(alpha = 0.35) +
+  geom_abline(data = lines_df,
+              aes(intercept = intercept, slope = slope, colour = tau),
+              linewidth = 1) +
+  labs(x = "Reddito familiare", y = "Spesa alimentare",
+       colour = expression(tau))
+```
+
+```{r}
+#| label: share-below
+sapply(taus, \(t) {
+  mean(engel$foodexp < predict(rq(foodexp ~ income, tau = t, data = engel)))
+})
+```
+
+::: {.callout-tip .read-output}
+## Come leggere questi coefficienti
+
+- Per $\tau = 0.5$: tra famiglie che differiscono di 100 franchi di reddito, la spesa alimentare **mediana** differisce di circa `r round(100 * coef(fit3)[2, 2])` franchi.
+- Per $\tau = 0.9$ gli stessi 100 franchi si accompagnano a `r round(100 * coef(fit3)[2, 3])` franchi in più al 90° percentile; per $\tau = 0.1$ solo a `r round(100 * coef(fit3)[2, 1])`. La distribuzione non si limita a spostarsi, si **allarga**.
+- L'ultimo output conferma la definizione: circa il 10%, il 50% e il 90% delle famiglie stanno sotto le tre rette.
+:::
+
+::: {.callout-important}
+## Un effetto quantilico riguarda le distribuzioni, non gli individui
+
+$\beta_1(0.9)$ confronta il 90° percentile di due *gruppi* di famiglie con redditi diversi. **Non** dice che cosa succederebbe a una famiglia che oggi è al 90° percentile se il suo reddito aumentasse: potrebbe non restare in quella posizione. Questa lettura più forte richiede un'assunzione in più (*invarianza dei ranghi*), oltre alle condizioni causali della [lezione sul disegno dello studio](../08-inference/37b-study-design.qmd).
+:::
+
+## 3. La funzione di perdita
+
+La media minimizza la somma degli errori al **quadrato**. La mediana minimizza la somma degli errori in **valore assoluto**. Per ottenere un altro quantile basta pesare diversamente gli errori positivi e negativi:
+
+$$
+\rho_\tau(u) = u\,\{\tau - \mathbf 1(u < 0)\} .
+$$
+
+Per $\tau = 0.9$, stimare troppo basso costa 0.9 per unità e troppo alto solo 0.1, quindi la soluzione sale finché sopra resta solo il 10% dei punti.
+
+```{r}
+#| label: check-loss
+check_loss <- function(u, tau) u * (tau - (u < 0))
+total_loss <- function(q, tau) sum(check_loss(engel$foodexp - q, tau))
+
+sapply(taus, \(t) optimize(total_loss, range(engel$foodexp), tau = t)$minimum)
+quantile(engel$foodexp, taus)
+```
+
+```{r}
+#| label: fig-check
+#| fig-cap: "La funzione di perdita per tre valori di tau. A 0.5 è simmetrica (metà dell'errore assoluto); a 0.9 sottostimare costa nove volte più che sovrastimare."
+loss_df <- expand.grid(u = seq(-2, 2, by = 0.02), tau = taus)
+loss_df$loss <- check_loss(loss_df$u, loss_df$tau)
+ggplot(loss_df, aes(u, loss, colour = factor(tau))) +
+  geom_line(linewidth = 1) +
+  labs(x = "Errore y − q", y = "Perdita", colour = expression(tau))
+```
+
+Minimizzando la perdita si ottengono i quantili usuali (a meno dell'interpolazione). `rq()` fa lo stesso con $q$ sostituito da $\beta_0 + \beta_1 x$, usando la programmazione lineare perché la perdita ha un punto angoloso in 0.
+
+**Robustezza.** Spostare ancora più in alto un punto già sopra la retta mediana non cambia nulla nella stima mediana: conta solo il *segno* dell'errore.
+
+```{r}
+#| label: robust
+engel_out <- engel
+top <- which.max(residuals(lm(foodexp ~ income, data = engel)))
+engel_out$foodexp[top] <- engel_out$foodexp[top] + 5000
+rbind(
+  media_prima   = coef(lm(foodexp ~ income, engel)),
+  media_dopo    = coef(lm(foodexp ~ income, engel_out)),
+  mediana_prima = coef(rq(foodexp ~ income, data = engel)),
+  mediana_dopo  = coef(rq(foodexp ~ income, data = engel_out))
+)
+```
+
+Questo protegge dai valori anomali di $y$, **non** da valori estremi di $x$, che conservano il loro effetto leva.
+
+::: {.callout-note .deeper collapse="true"}
+## Per approfondire: asintotica ed equivarianza
+
+Lo stimatore è un M-stimatore con una funzione obiettivo convessa ma non liscia. Con osservazioni indipendenti e densità condizionata $f_i$ positiva nel quantile,
+
+$$
+\sqrt n\,\{\hat\beta(\tau) - \beta(\tau)\} \xrightarrow{d}
+N\big(0,\; \tau(1-\tau)\, H^{-1} J H^{-1}\big), \quad
+J = \lim \tfrac1n \sum_i x_i x_i^\top, \;\;
+H = \lim \tfrac1n \sum_i f_i\{Q_i(\tau)\}\, x_i x_i^\top .
+$$
+
+(Notazione con la matrice di covarianza.) La sparsità $1/f$ spiega perché i quantili estremi sono imprecisi: dove i dati sono radi la densità è piccola. Stimare $f$ richiede un'ampiezza di banda, da cui la scelta di `se =` in `summary()`; il bootstrap la evita.
+
+I quantili sono **equivarianti rispetto alle trasformazioni monotone**: $Q_{h(Y)}(\tau) = h\{Q_Y(\tau)\}$ per $h$ crescente. Quindi puoi modellare $\log Y$ e tornare indietro con `exp()` senza correzioni, a differenza della media ([lezione 38](38-simple-regression.qmd)).
+:::
+
+## 4. Inferenza
+
+```{r}
+#| label: inference
+set.seed(43)
+s3 <- summary(fit3, se = "boot", R = 1000)
+slopes <- t(sapply(s3, \(s) s$coefficients["income", 1:2]))
+data.frame(tau = taus, pendenza = slopes[, 1], es = slopes[, 2],
+           inf = slopes[, 1] - 1.96 * slopes[, 2],
+           sup = slopes[, 1] + 1.96 * slopes[, 2])
+```
+
+Chiediamo errori standard **bootstrap** (`se = "boot"`), che ricampionano le famiglie e restano validi quando la dispersione cambia con $x$. Evita qui `se = "iid"`: assume che gli errori abbiano la stessa distribuzione a ogni reddito, cosa che il grafico smentisce.
+
+Le pendenze sono davvero diverse? Guardare se gli intervalli si sovrappongono non è un test, perché le stime ai diversi quantili vengono dalle **stesse** famiglie e sono correlate. `anova()` ne tiene conto:
+
+```{r}
+#| label: slope-test
+slope_test <- anova(rq(foodexp ~ income, tau = 0.1, data = engel),
+                    rq(foodexp ~ income, tau = 0.9, data = engel))
+slope_test
+```
+
+L'evidenza contro l'uguaglianza delle pendenze è forte (p = `r format.pval(slope_test$table$pvalue, digits = 2)`). Un modello per la sola media non l'avrebbe vista.
+
+## 5. Il coefficiente come funzione di $\tau$
+
+Perché fermarsi a tre quantili? Stimiamo una griglia e disegniamo la pendenza come una curva.
+
+```{r}
+#| label: fig-process
+#| fig-cap: "Pendenza del reddito lungo i quantili con intervalli bootstrap puntuali al 95%. Linea tratteggiata: la pendenza dei minimi quadrati, un solo numero per tutta la distribuzione."
+#| warning: false
+grid_tau <- seq(0.05, 0.95, by = 0.05)
+fit_grid <- rq(foodexp ~ income, tau = grid_tau, data = engel)
+set.seed(44)
+proc <- t(sapply(summary(fit_grid, se = "boot", R = 500),
+                 \(s) s$coefficients["income", 1:2]))
+proc <- data.frame(tau = grid_tau, slope = proc[, 1], se = proc[, 2])
+ggplot(proc, aes(tau, slope)) +
+  geom_ribbon(aes(ymin = slope - 1.96 * se, ymax = slope + 1.96 * se),
+              fill = "#56B4E9", alpha = 0.35) +
+  geom_line(linewidth = 1) +
+  geom_hline(yintercept = coef(lm(foodexp ~ income, engel))[2],
+             linetype = "dashed") +
+  labs(x = expression(tau), y = "Pendenza del reddito")
+```
+
+::: {.callout-tip .read-output}
+## Come leggere questo grafico
+
+- Una curva **piatta** indicherebbe un puro *spostamento*: il reddito trasla tutta la distribuzione della stessa quantità, e `lm()` racconta già tutto.
+- Una curva **crescente**, come qui, significa che la dispersione aumenta con il reddito.
+- La banda è **puntuale**: ogni intervallo ha confidenza 95% per conto suo, non tutti insieme.
+- Le piccole oscillazioni sono rumore: quantili vicini sono stimati separatamente, e nulla obbliga la curva a essere liscia.
+:::
+
+## 6. L'incrocio dei quantili
+
+Per definizione il 40° percentile non può superare il 45°. Le rette stimate separatamente non lo sanno:
+
+```{r}
+#| label: crossing
+new_inc <- data.frame(income = c(377, 400, 500, 1000, 2000))
+q_hat <- predict(fit_grid, new_inc)
+n_cross <- apply(q_hat, 1, \(q) sum(diff(q) < 0))
+data.frame(reddito = new_inc$income, incroci = n_cross)
+```
+
+Al reddito più basso presente nei dati (377 franchi), `r n_cross[1]` delle 18 coppie consecutive sono nell'ordine sbagliato; al centro dei dati non ce n'è nessuna. L'incrocio è tipico ai **margini** delle covariate, con molti quantili, pochi dati o un modello mal specificato. Incroci isolati sono rumore di stima; molti incroci al centro dei dati sono un segnale contro la forma lineare.
+
+I principali rimedi:
+
+- **Riordinamento**: ordina i quantili previsti per ogni $x$ (Chernozhukov, Fernández-Val & Galichon, 2010). È semplice e non peggiora l'errore di stima, ma corregge solo le previsioni, non i coefficienti.
+- **Stima vincolata**: stimare insieme più quantili con vincoli di non incrocio (Bondell, Reich & Wang, 2010).
+- **Coefficienti come funzioni parametriche**: modellare $\beta(\tau)$ come funzione liscia di $\tau$ e stimare tutti i quantili insieme (Frumento & Bottai, 2016; pacchetto **qrcm**). Meno parametri, curve più lisce e maggiore efficienza, se la forma scelta è adeguata.
+
+```{r}
+#| label: rearrange
+q_sorted <- t(apply(q_hat, 1, sort))
+sum(apply(q_sorted, 1, diff) < 0)
+```
+
+## 7. Più predittori
+
+Tutto ciò che sai su formule, fattori e interazioni vale ancora:
+
+```{r}
+#| label: penguins
+fit_peng <- rq(body_mass ~ flipper_len + sex, tau = taus, data = penguins)
+round(coef(fit_peng), 1)
+```
+
+A parità di lunghezza della pinna, i maschi pesano più delle femmine di circa `r round(coef(fit_peng)["sexmale", 1])` g al 10° percentile e di `r round(coef(fit_peng)["sexmale", 3])` g al 90°. Attenzione: ricorda dalla [lezione 39](39-multiple-regression.qmd) che in questo modello manca la specie, e parte della coda superiore è fatta semplicemente di Gentoo.
+
+::: {.callout-warning .pitfall}
+## Errori comuni
+
+1. **Dividere i dati secondo i quantili di $y$ e usare `lm()` in ciascuna parte.** Così si seleziona in base all'esito e si ottengono pendenze distorte e prive di senso. `rq()` usa *tutti* i dati per ogni $\tau$.
+2. **Leggere $\beta(0.9)$ come "l'effetto sulle famiglie ricche".** È l'effetto nella parte alta di $y$ *dato* $x$: famiglie che spendono molto *rispetto al loro reddito*.
+3. **Fidarsi di quantili estremi con pochi dati.** Con $n = 100$ solo circa 5 punti stanno sopra la retta del 95° percentile.
+4. **Valutare le differenze tra quantili dalla sovrapposizione degli intervalli.** Usa un test congiunto.
+5. **Provare 19 quantili e riportare quello significativo.** Sceglili prima, oppure mostra l'intera curva.
+:::
+
+## 8. Verifica la comprensione
+
+::: {.callout-note collapse="true" icon="false"}
+## D1. Le pendenze per τ = 0.1, 0.5 e 0.9 valgono tutte circa 2. Che cosa concludi?
+
+Il predittore sposta tutta la distribuzione senza cambiarne la dispersione. Anche la pendenza della media è circa 2, e `lm()` riassume adeguatamente questa relazione.
+:::
+
+::: {.callout-note collapse="true" icon="false"}
+## D2. Le curve di crescita mostrano il 3°, il 50° e il 97° percentile del peso per età. Quale modello useresti, e perché non `lm()`?
+
+La regressione quantilica con una funzione flessibile dell'età, ad esempio una spline ([prossima lezione](43c-splines-gam.qmd)). `lm()` avrebbe bisogno di errori normali con varianza costante per fornire i percentili esterni; il peso è asimmetrico e la sua dispersione cresce con l'età.
+:::
+
+::: {.callout-note collapse="true" icon="false"}
+## D3. Modelli log(y) per τ = 0.5 e ottieni una previsione di 2.3. Qual è la mediana prevista di y?
+
+$e^{2.3} \approx 10$. I quantili attraversano le trasformazioni monotone senza modificarsi; le medie no.
+:::
+
+## 9. Esercizi
+
+::: {.exercise}
+[★]{.stars} **Esercizio 1 — stima e interpreta.** Con `mtcars`, stima `mpg ~ wt` per $\tau = 0.25, 0.5, 0.75$ e scrivi una frase che interpreti la pendenza mediana.
+
+::: {.callout-tip collapse="true"}
+## Soluzione
+
+```r
+coef(rq(mpg ~ wt, tau = c(0.25, 0.5, 0.75), data = mtcars))
+```
+Tra auto che differiscono di 1000 libbre, la percorrenza mediana delle più pesanti è inferiore di circa 4.5 miglia per gallone. Con 32 auto gli altri quantili sono imprecisi: non interpretare troppo le loro differenze.
+:::
+:::
+
+::: {.exercise}
+[★★]{.stars} **Esercizio 2 — debug.** Un collega "studia il 10% più alto" con `lm(foodexp ~ income, data = subset(engel, foodexp > quantile(foodexp, 0.9)))`. Confronta la pendenza con `rq(tau = 0.9)` e spiega.
+
+::: {.callout-tip collapse="true"}
+## Soluzione
+
+```r
+coef(lm(foodexp ~ income,
+        data = subset(engel, foodexp > quantile(foodexp, 0.9))))
+coef(rq(foodexp ~ income, tau = 0.9, data = engel))
+```
+Il collega ottiene una pendenza meno della metà. Ha tenuto le famiglie con una spesa *assoluta* alta, che sono per lo più quelle ricche, e selezionare in base a $y$ appiattisce la relazione. Il 90° percentile condizionato chiede chi spende molto *a ogni livello di reddito*.
+:::
+:::
+
+::: {.exercise}
+[★★★]{.stars} **Esercizio 3 — una simulazione con verità nota.** Simula $n = 300$ osservazioni da $y = 1 + 2x + (0.5 + x)\,\varepsilon$, $x \sim U(0, 1)$, $\varepsilon$ normale standard. Qual è la vera pendenza per ogni $\tau$? Confrontala con le stime per 0.1, 0.5 e 0.9.
+
+::: {.callout-tip collapse="true"}
+## Soluzione
+
+Il quantile condizionato è $1 + 0.5 z_\tau + (2 + z_\tau)\,x$, con $z_\tau$ = `qnorm(tau)`: la pendenza è $2 + z_\tau$, cioè 0.72, 2 e 3.28.
+```r
+set.seed(45)
+taus <- c(0.1, 0.5, 0.9)
+est <- replicate(500, {
+  x <- runif(300)
+  y <- 1 + 2 * x + (0.5 + x) * rnorm(300)
+  coef(rq(y ~ x, tau = taus))[2, ]
+})
+rbind(truth = 2 + qnorm(taus), mean = rowMeans(est), sd = apply(est, 1, sd))
+```
+Le stime sono centrate sul valore vero e più variabili nei quantili esterni che nella mediana.
+:::
+:::
+
+## Riepilogo
+
+| Funzione / idea | A che cosa serve |
+|---|---|
+| `rq(y ~ x, tau = c(...))` | Modelli lineari per i quantili condizionati |
+| $\rho_\tau(u)$ | Perdita assoluta asimmetrica, minimizzata dal quantile |
+| `summary(fit, se = "boot")` | Errori standard bootstrap |
+| `anova(fit1, fit2)` | Test congiunto di uguaglianza delle pendenze |
+| Incrocio | Quantili stimati nell'ordine sbagliato: riordina, vincola o modella $\beta(\tau)$ |
+
+- Una retta per quantile mostra come cambia con $x$ l'**intera** distribuzione condizionata.
+- Guarda il coefficiente come una **curva** in $\tau$, con la sua incertezza.
+
+::: {.callout-note collapse="true" icon="false"}
+## Per saperne di più
+
+- Koenker & Bassett (1978). Regression quantiles. *Econometrica*, 46(1), 33–50. <https://doi.org/10.2307/1913643>
+- Koenker, *Quantile Regression*, Cambridge University Press, 2005
+- Bondell, Reich & Wang (2010). Noncrossing quantile regression curve estimation. *Biometrika*, 97(4), 825–838. <https://doi.org/10.1093/biomet/asq048>
+- Chernozhukov, Fernández-Val & Galichon (2010). Quantile and probability curves without crossing. *Econometrica*, 78(3), 1093–1125. <https://doi.org/10.3982/ECTA7880>
+- Frumento & Bottai (2016). Parametric modeling of quantile regression coefficient functions. *Biometrics*, 72(1), 74–84. <https://doi.org/10.1111/biom.12410>
+:::

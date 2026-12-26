@@ -1,0 +1,365 @@
+---
+title: "Quantile regression"
+subtitle: "Modelling the whole distribution, not only its mean"
+description: "Fit conditional quantiles with quantreg, understand the check loss, read a coefficient as a function of tau, test whether slopes differ across quantiles, and recognise and handle quantile crossing."
+---
+
+::: {.lesson-meta}
+[Level 4 · Models & learning]{.level-4} [⏱ ~90 min]{} [Prerequisites: [Multiple regression](39-multiple-regression.qmd), [Summary statistics](../05-descriptive/22-summary-statistics.qmd)]{}
+:::
+
+::: {.callout-note .objectives}
+## Learning objectives
+
+By the end of this lesson you will be able to:
+
+- explain what a **conditional quantile** is and when it says more than a mean;
+- describe the **check loss** and why it produces quantiles;
+- fit and interpret models with `rq()`, at one or many quantiles;
+- test whether a slope **changes** along the distribution;
+- detect **quantile crossing** and name the main remedies.
+:::
+
+```{r}
+#| label: setup
+#| include: false
+source(here::here("_common.R"))
+```
+
+```{r}
+#| label: packages
+library(quantreg)
+library(ggplot2)
+```
+
+## 1. When the mean hides the story
+
+In 1857 Ernst Engel studied how much 235 Belgian working-class households spent on food (`foodexp`) given their income, both in Belgian francs. The data come with **quantreg**.
+
+```{r}
+#| label: fig-engel
+#| fig-cap: "Food expenditure against income with the least-squares line. The vertical spread grows with income: the line describes the average household, not the variety of households."
+data(engel)
+ggplot(engel, aes(income, foodexp)) +
+  geom_point(alpha = 0.5) +
+  geom_smooth(method = "lm", formula = y ~ x, se = FALSE) +
+  labs(x = "Household income", y = "Food expenditure")
+```
+
+Poor households are all alike; richer ones differ a lot. For `lm()` this is a *violated assumption* (constant variance) to be repaired. Quantile regression sees it as **information**: how does income relate to food spending for frugal households, for typical ones, for those that spend a lot?
+
+## 2. The idea: a line with a given share of points below
+
+The quantile of order $\tau$ is the value with a proportion $\tau$ of the distribution below it; $\tau = 0.5$ is the median. A **conditional** quantile is the same thing within the households of a given income. We assume that it is linear:
+
+$$
+Q_{Y \mid x}(\tau) = \beta_0(\tau) + \beta_1(\tau)\, x .
+$$
+
+The coefficients carry a $\tau$ because each quantile has its own line. No normality and no constant variance are assumed.
+
+```{r}
+#| label: fit-three
+taus <- c(0.1, 0.5, 0.9)
+fit3 <- rq(foodexp ~ income, tau = taus, data = engel)
+coef(fit3)
+```
+
+```{r}
+#| label: fig-three-lines
+#| fig-cap: "Quantile regression lines at tau = 0.1, 0.5 and 0.9. They fan out: income matters more for the high spenders."
+lines_df <- data.frame(tau = factor(taus), intercept = coef(fit3)[1, ],
+                       slope = coef(fit3)[2, ])
+ggplot(engel, aes(income, foodexp)) +
+  geom_point(alpha = 0.35) +
+  geom_abline(data = lines_df,
+              aes(intercept = intercept, slope = slope, colour = tau),
+              linewidth = 1) +
+  labs(x = "Household income", y = "Food expenditure",
+       colour = expression(tau))
+```
+
+```{r}
+#| label: share-below
+sapply(taus, \(t) {
+  mean(engel$foodexp < predict(rq(foodexp ~ income, tau = t, data = engel)))
+})
+```
+
+::: {.callout-tip .read-output}
+## How to read these coefficients
+
+- At $\tau = 0.5$: among households that differ by 100 francs in income, the **median** food expenditure differs by about `r round(100 * coef(fit3)[2, 2])` francs.
+- At $\tau = 0.9$ the same 100 francs go with `r round(100 * coef(fit3)[2, 3])` more francs at the 90th percentile; at $\tau = 0.1$ with only `r round(100 * coef(fit3)[2, 1])`. The distribution does not just shift, it **widens**.
+- The last output confirms the definition: about 10%, 50% and 90% of the households lie below the three lines.
+:::
+
+::: {.callout-important}
+## A quantile effect is about distributions, not about individuals
+
+$\beta_1(0.9)$ compares the 90th percentile of two *groups* of households with different incomes. It does **not** say what would happen to a household now at the 90th percentile if its income rose: it might not stay at that rank. That stronger reading needs an extra assumption (*rank invariance*), plus the causal conditions of the [study design lesson](../08-inference/37b-study-design.qmd).
+:::
+
+## 3. The check loss
+
+The mean minimises the sum of **squared** errors. The median minimises the sum of **absolute** errors. To obtain another quantile, weight positive and negative errors differently:
+
+$$
+\rho_\tau(u) = u\,\{\tau - \mathbf 1(u < 0)\} .
+$$
+
+For $\tau = 0.9$, being too low costs 0.9 per unit and being too high only 0.1, so the solution moves up until only 10% of the points are above it.
+
+```{r}
+#| label: check-loss
+check_loss <- function(u, tau) u * (tau - (u < 0))
+total_loss <- function(q, tau) sum(check_loss(engel$foodexp - q, tau))
+
+sapply(taus, \(t) optimize(total_loss, range(engel$foodexp), tau = t)$minimum)
+quantile(engel$foodexp, taus)
+```
+
+```{r}
+#| label: fig-check
+#| fig-cap: "The check loss for three values of tau. At 0.5 it is symmetric (half the absolute error); at 0.9 underestimating is nine times as costly as overestimating."
+loss_df <- expand.grid(u = seq(-2, 2, by = 0.02), tau = taus)
+loss_df$loss <- check_loss(loss_df$u, loss_df$tau)
+ggplot(loss_df, aes(u, loss, colour = factor(tau))) +
+  geom_line(linewidth = 1) +
+  labs(x = "Error y − q", y = "Loss", colour = expression(tau))
+```
+
+Minimising the loss gives ordinary quantiles (up to interpolation). `rq()` does the same with $q$ replaced by $\beta_0 + \beta_1 x$, using linear programming because the loss has a kink at 0.
+
+**Robustness.** Moving a point far above the median line even further up changes nothing in the median fit: only the *sign* of its error counts.
+
+```{r}
+#| label: robust
+engel_out <- engel
+top <- which.max(residuals(lm(foodexp ~ income, data = engel)))
+engel_out$foodexp[top] <- engel_out$foodexp[top] + 5000
+rbind(
+  mean_before   = coef(lm(foodexp ~ income, engel)),
+  mean_after    = coef(lm(foodexp ~ income, engel_out)),
+  median_before = coef(rq(foodexp ~ income, data = engel)),
+  median_after  = coef(rq(foodexp ~ income, data = engel_out))
+)
+```
+
+This protects against outliers in $y$, **not** against extreme values of $x$, which keep their leverage.
+
+::: {.callout-note .deeper collapse="true"}
+## Going deeper: asymptotics and equivariance
+
+The estimator is an M-estimator with a non-smooth, convex objective. Under independence and a conditional density $f_i$ that is positive at the quantile,
+
+$$
+\sqrt n\,\{\hat\beta(\tau) - \beta(\tau)\} \xrightarrow{d}
+N\big(0,\; \tau(1-\tau)\, H^{-1} J H^{-1}\big), \quad
+J = \lim \tfrac1n \sum_i x_i x_i^\top, \;\;
+H = \lim \tfrac1n \sum_i f_i\{Q_i(\tau)\}\, x_i x_i^\top .
+$$
+
+(Covariance notation.) The sparsity $1/f$ explains why extreme quantiles are imprecise: where data are thin, the density is small. Estimating $f$ needs a bandwidth, hence the choice of `se =` in `summary()`; the bootstrap avoids it.
+
+Quantiles are **equivariant to monotone transformations**: $Q_{h(Y)}(\tau) = h\{Q_Y(\tau)\}$ for increasing $h$. So you can model $\log Y$ and back-transform with `exp()` with no correction, unlike the mean ([lesson 38](38-simple-regression.qmd)).
+:::
+
+## 4. Inference
+
+```{r}
+#| label: inference
+set.seed(43)
+s3 <- summary(fit3, se = "boot", R = 1000)
+slopes <- t(sapply(s3, \(s) s$coefficients["income", 1:2]))
+data.frame(tau = taus, slope = slopes[, 1], se = slopes[, 2],
+           lower = slopes[, 1] - 1.96 * slopes[, 2],
+           upper = slopes[, 1] + 1.96 * slopes[, 2])
+```
+
+We ask for **bootstrap** standard errors (`se = "boot"`), which resample households and stay valid when the spread changes with $x$. Avoid `se = "iid"` here: it assumes that the errors have the same distribution at every income, which the plot contradicts.
+
+Do the slopes really differ? Overlapping intervals are not a test, because the estimates at different quantiles come from the **same** households and are correlated. `anova()` takes this into account:
+
+```{r}
+#| label: slope-test
+slope_test <- anova(rq(foodexp ~ income, tau = 0.1, data = engel),
+                    rq(foodexp ~ income, tau = 0.9, data = engel))
+slope_test
+```
+
+The evidence against equal slopes is strong (p = `r format.pval(slope_test$table$pvalue, digits = 2)`). A model for the mean alone would have missed this.
+
+## 5. The coefficient as a function of $\tau$
+
+Why stop at three quantiles? Fit a grid and draw the slope as a curve.
+
+```{r}
+#| label: fig-process
+#| fig-cap: "Slope of income across quantiles with pointwise 95% bootstrap intervals. Dashed line: the least-squares slope, a single number for the whole distribution."
+#| warning: false
+grid_tau <- seq(0.05, 0.95, by = 0.05)
+fit_grid <- rq(foodexp ~ income, tau = grid_tau, data = engel)
+set.seed(44)
+proc <- t(sapply(summary(fit_grid, se = "boot", R = 500),
+                 \(s) s$coefficients["income", 1:2]))
+proc <- data.frame(tau = grid_tau, slope = proc[, 1], se = proc[, 2])
+ggplot(proc, aes(tau, slope)) +
+  geom_ribbon(aes(ymin = slope - 1.96 * se, ymax = slope + 1.96 * se),
+              fill = "#56B4E9", alpha = 0.35) +
+  geom_line(linewidth = 1) +
+  geom_hline(yintercept = coef(lm(foodexp ~ income, engel))[2],
+             linetype = "dashed") +
+  labs(x = expression(tau), y = "Slope of income")
+```
+
+::: {.callout-tip .read-output}
+## How to read this plot
+
+- A **flat** curve would mean a pure *location shift*: income moves the whole distribution by the same amount, and `lm()` tells the full story.
+- An **increasing** curve, as here, means that the spread grows with income.
+- The band is **pointwise**: each interval has 95% confidence on its own, not all of them together.
+- Small wiggles are noise: neighbouring quantiles are estimated separately, with nothing forcing the curve to be smooth.
+:::
+
+## 6. Quantile crossing
+
+By definition the 40th percentile cannot exceed the 45th. Separately fitted lines do not know this:
+
+```{r}
+#| label: crossing
+new_inc <- data.frame(income = c(377, 400, 500, 1000, 2000))
+q_hat <- predict(fit_grid, new_inc)
+n_cross <- apply(q_hat, 1, \(q) sum(diff(q) < 0))
+data.frame(income = new_inc$income, crossings = n_cross)
+```
+
+At the lowest income in the data (377 francs), `r n_cross[1]` of the 18 consecutive pairs are in the wrong order; in the middle of the data there are none. Crossing is typical at the **edges** of the covariates, with many quantiles, few data or a misspecified model. Isolated crossings are estimation noise; extensive crossing in the centre of the data is a warning about the linear form.
+
+Main remedies:
+
+- **Rearrangement**: sort the predicted quantiles at each $x$ (Chernozhukov, Fernández-Val & Galichon, 2010). Simple, and never worse in estimation error, but it only repairs predictions, not coefficients.
+- **Constrained estimation**: fit several quantiles together under non-crossing constraints (Bondell, Reich & Wang, 2010).
+- **Parametric coefficient functions**: model $\beta(\tau)$ as a smooth function of $\tau$ and estimate all quantiles at once (Frumento & Bottai, 2016; package **qrcm**). Fewer parameters, smoother curves and more efficiency, if the chosen form is adequate.
+
+```{r}
+#| label: rearrange
+q_sorted <- t(apply(q_hat, 1, sort))
+sum(apply(q_sorted, 1, diff) < 0)
+```
+
+## 7. Several predictors
+
+Everything you know about formulas, factors and interactions still works:
+
+```{r}
+#| label: penguins
+fit_peng <- rq(body_mass ~ flipper_len + sex, tau = taus, data = penguins)
+round(coef(fit_peng), 1)
+```
+
+For equal flipper length, males are heavier than females by about `r round(coef(fit_peng)["sexmale", 1])` g at the 10th percentile and `r round(coef(fit_peng)["sexmale", 3])` g at the 90th. As a caution, remember from [lesson 39](39-multiple-regression.qmd) that species is missing from this model: some of the upper tail is simply Gentoo.
+
+::: {.callout-warning .pitfall}
+## Common pitfalls
+
+1. **Splitting the data by quantiles of $y$ and running `lm()` in each part.** That selects on the outcome and gives biased, meaningless slopes. `rq()` uses *all* the data for every $\tau$.
+2. **Reading $\beta(0.9)$ as "the effect on rich households".** It is the effect at the high end of $y$ *given* $x$: households that spend a lot *for their income*.
+3. **Trusting extreme quantiles with few data.** With $n = 100$, only about 5 points lie above the 95th percentile line.
+4. **Judging differences between quantiles by overlapping intervals.** Use a joint test.
+5. **Trying 19 quantiles and reporting the one that is significant.** Choose them beforehand, or show the whole curve.
+:::
+
+## 8. Check your understanding
+
+::: {.callout-note collapse="true" icon="false"}
+## Q1. The slopes at τ = 0.1, 0.5 and 0.9 are all about 2. What do you conclude?
+
+The predictor shifts the whole distribution without changing its spread. The mean slope is also about 2, and `lm()` is a sufficient summary of this relationship.
+:::
+
+::: {.callout-note collapse="true" icon="false"}
+## Q2. Growth charts show the 3rd, 50th and 97th percentile of weight by age. Which model would you use, and why not `lm()`?
+
+Quantile regression with a flexible function of age, such as a spline ([next lesson](43c-splines-gam.qmd)). `lm()` would need normal errors with constant variance to give the outer percentiles; weight is skewed, and its spread grows with age.
+:::
+
+::: {.callout-note collapse="true" icon="false"}
+## Q3. You model log(y) at τ = 0.5 and predict 2.3. What is the predicted median of y?
+
+$e^{2.3} \approx 10$. Quantiles pass through monotone transformations unchanged; means do not.
+:::
+
+## 9. Exercises
+
+::: {.exercise}
+[★]{.stars} **Exercise 1 — fit and interpret.** With `mtcars`, fit `mpg ~ wt` at $\tau = 0.25, 0.5, 0.75$ and write one sentence interpreting the median slope.
+
+::: {.callout-tip collapse="true"}
+## Solution
+
+```r
+coef(rq(mpg ~ wt, tau = c(0.25, 0.5, 0.75), data = mtcars))
+```
+Among cars that differ by 1000 lb, the median fuel economy is about 4.5 mpg lower for the heavier ones. With 32 cars the other quantiles are imprecise: do not over-read their differences.
+:::
+:::
+
+::: {.exercise}
+[★★]{.stars} **Exercise 2 — debug.** A colleague "studies the top 10%" with `lm(foodexp ~ income, data = subset(engel, foodexp > quantile(foodexp, 0.9)))`. Compare the slope with `rq(tau = 0.9)` and explain.
+
+::: {.callout-tip collapse="true"}
+## Solution
+
+```r
+coef(lm(foodexp ~ income,
+        data = subset(engel, foodexp > quantile(foodexp, 0.9))))
+coef(rq(foodexp ~ income, tau = 0.9, data = engel))
+```
+The colleague obtains a slope less than half as large. He kept the households with a high *absolute* expenditure, which are mostly the rich ones, and selecting on $y$ flattens the relationship. The conditional 90th percentile asks who spends a lot *at each income*.
+:::
+:::
+
+::: {.exercise}
+[★★★]{.stars} **Exercise 3 — a simulation with known truth.** Simulate $n = 300$ observations from $y = 1 + 2x + (0.5 + x)\,\varepsilon$, $x \sim U(0, 1)$, $\varepsilon$ standard normal. What is the true slope at each $\tau$? Compare it with the estimates at 0.1, 0.5 and 0.9.
+
+::: {.callout-tip collapse="true"}
+## Solution
+
+The conditional quantile is $1 + 0.5 z_\tau + (2 + z_\tau)\,x$, with $z_\tau$ = `qnorm(tau)`: the slope is $2 + z_\tau$, i.e. 0.72, 2 and 3.28.
+```r
+set.seed(45)
+taus <- c(0.1, 0.5, 0.9)
+est <- replicate(500, {
+  x <- runif(300)
+  y <- 1 + 2 * x + (0.5 + x) * rnorm(300)
+  coef(rq(y ~ x, tau = taus))[2, ]
+})
+rbind(truth = 2 + qnorm(taus), mean = rowMeans(est), sd = apply(est, 1, sd))
+```
+The estimates are centred on the truth and more variable at the outer quantiles than at the median.
+:::
+:::
+
+## Summary
+
+| Function / idea | What it does |
+|---|---|
+| `rq(y ~ x, tau = c(...))` | Linear models for conditional quantiles |
+| $\rho_\tau(u)$ | Asymmetric absolute loss whose minimiser is the quantile |
+| `summary(fit, se = "boot")` | Bootstrap standard errors |
+| `anova(fit1, fit2)` | Joint test of equal slopes at two quantiles |
+| Crossing | Fitted quantiles in the wrong order: rearrange, constrain, or model $\beta(\tau)$ |
+
+- One line per quantile shows how the **whole** conditional distribution changes with $x$.
+- Look at the coefficient as a **curve** in $\tau$, with its uncertainty.
+
+::: {.callout-note collapse="true" icon="false"}
+## Further reading
+
+- Koenker & Bassett (1978). Regression quantiles. *Econometrica*, 46(1), 33–50. <https://doi.org/10.2307/1913643>
+- Koenker, *Quantile Regression*, Cambridge University Press, 2005
+- Bondell, Reich & Wang (2010). Noncrossing quantile regression curve estimation. *Biometrika*, 97(4), 825–838. <https://doi.org/10.1093/biomet/asq048>
+- Chernozhukov, Fernández-Val & Galichon (2010). Quantile and probability curves without crossing. *Econometrica*, 78(3), 1093–1125. <https://doi.org/10.3982/ECTA7880>
+- Frumento & Bottai (2016). Parametric modeling of quantile regression coefficient functions. *Biometrics*, 72(1), 74–84. <https://doi.org/10.1111/biom.12410>
+:::

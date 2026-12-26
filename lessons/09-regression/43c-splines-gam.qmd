@@ -1,0 +1,315 @@
+---
+title: "Splines and generalized additive models"
+subtitle: "Letting the data choose the shape of a curve, without overfitting"
+description: "Go from polynomials to splines, control wiggliness with a penalty, fit and read GAMs with mgcv, check the basis dimension, and combine several smooth effects in one interpretable model."
+---
+
+::: {.lesson-meta}
+[Level 4 · Models & learning]{.level-4} [⏱ ~85 min]{} [Prerequisites: [Multiple regression](39-multiple-regression.qmd), [Penalized regression](43-penalized-regression.qmd)]{}
+:::
+
+::: {.callout-note .objectives}
+## Learning objectives
+
+By the end of this lesson you will be able to:
+
+- explain why high-degree **polynomials** are a poor way to draw curves;
+- describe a **spline** as a regression on basis functions;
+- fit a **GAM** with `mgcv::gam()` and read its summary and plots;
+- interpret the **effective degrees of freedom** and check the basis dimension;
+- compare a smooth model with a linear one.
+:::
+
+```{r}
+#| label: setup
+#| include: false
+source(here::here("_common.R"))
+```
+
+```{r}
+#| label: packages
+library(mgcv)      # gam()
+library(splines)   # ns(), bs()
+library(ggplot2)
+```
+
+## 1. Curves that no transformation will straighten
+
+`mcycle` (package MASS) records the acceleration of a crash-test dummy's head, in *g*, during a simulated motorcycle accident.
+
+```{r}
+#| label: fig-poly
+#| fig-cap: "Head acceleration after impact with polynomials of degree 3 and 15. The first misses the shape; the second follows it but swings at the edges, where there are few data."
+mcycle <- MASS::mcycle
+ggplot(mcycle, aes(times, accel)) +
+  geom_point(alpha = 0.5) +
+  geom_smooth(aes(colour = "3"), method = "lm", formula = y ~ poly(x, 3),
+              se = FALSE) +
+  geom_smooth(aes(colour = "15"), method = "lm", formula = y ~ poly(x, 15),
+              se = FALSE) +
+  scale_colour_manual(values = c("3" = "#0072B2", "15" = "#D55E00"),
+                      limits = c("3", "15")) +
+  labs(x = "Milliseconds after impact", y = "Acceleration (g)",
+       colour = "Degree")
+```
+
+Logarithms and squares cannot describe this. Polynomials are **global**: a point on the left influences the curve on the right, and a high degree produces oscillations at the edges. We want a curve that bends where the data ask for it, and only there.
+
+## 2. Splines: pieces joined smoothly
+
+A **cubic spline** is made of cubic polynomials on consecutive intervals, joined at points called **knots** so that the curve, its slope and its curvature are continuous. A **natural** spline is also linear beyond the outer knots, which calms the edges.
+
+The good news: it is still a linear model. `ns(times, df = 8)` replaces one column with 8 **basis functions**, and `lm()` estimates their weights.
+
+```{r}
+#| label: fig-basis
+#| fig-cap: "The eight basis functions of a natural spline (top) and the fitted curve (bottom), which is a weighted sum of them plus an intercept."
+#| fig-height: 6
+t_grid <- data.frame(times = seq(min(mcycle$times), max(mcycle$times),
+                                 length.out = 300))
+m_ns <- lm(accel ~ ns(times, df = 8), data = mcycle)
+basis <- predict(ns(mcycle$times, df = 8), t_grid$times)
+par(mfrow = c(2, 1), mar = c(4, 4, 1, 1))
+matplot(t_grid$times, basis, type = "l", lty = 1, lwd = 2,
+        xlab = "", ylab = "Basis functions")
+plot(accel ~ times, data = mcycle, col = "grey50",
+     xlab = "Milliseconds after impact", ylab = "Acceleration (g)")
+lines(t_grid$times, predict(m_ns, t_grid), lwd = 3, col = "#D55E00")
+par(mfrow = c(1, 1))
+```
+
+How many basis functions? Too few miss the shape, too many follow the noise. We could compare them:
+
+```{r}
+#| label: choose-df
+dfs <- c(4, 6, 8, 10, 15, 25)
+data.frame(df = dfs, AIC = sapply(dfs, \(d) {
+  AIC(lm(accel ~ ns(times, df = d), data = mcycle))
+}))
+```
+
+It works, but it is clumsy, and with several predictors it becomes unmanageable. There is a better idea, and you have met it already.
+
+## 3. Penalised splines: many knots plus a penalty
+
+Take **more** basis functions than needed and penalise wiggliness, exactly as [ridge regression](43-penalized-regression.qmd) penalises large coefficients:
+
+$$
+\underbrace{\sum_i \{y_i - f(x_i)\}^2}_{\text{fit}} \;+\; \lambda \underbrace{\int f''(x)^2\,dx}_{\text{wiggliness}} .
+$$
+
+With $\lambda = 0$ the curve chases every point; as $\lambda \to \infty$ it becomes a straight line. `mgcv::gam()` estimates $\lambda$ from the data. A term written `s(x)` means "a smooth function of x".
+
+```{r}
+#| label: gam-mcycle
+g1 <- gam(accel ~ s(times, k = 20), data = mcycle, method = "REML")
+summary(g1)
+```
+
+::: {.callout-tip .read-output}
+## How to read this output
+
+- **`edf`**, *effective degrees of freedom* = `r round(summary(g1)$edf, 1)`: the complexity actually used after the penalty. 1 means a straight line. We offered up to 19 (`k - 1`) and the penalty kept about `r round(summary(g1)$edf)`.
+- **`p-value`** of the smooth: tests whether $f$ is **zero everywhere** (a flat line), *not* whether it is non-linear. It is approximate.
+- The **intercept** is the mean of `accel`, because each smooth is centred to average zero.
+- There is no slope to report: the **plot is the result**.
+:::
+
+```{r}
+#| label: fig-gam-mcycle
+#| fig-cap: "The GAM fit with a 95% band. It is flat before the impact, bends sharply after it, and does not swing at the edges."
+pr <- predict(g1, t_grid, se.fit = TRUE)
+band <- data.frame(t_grid, fit = pr$fit, se = pr$se.fit)
+ggplot(band, aes(times, fit)) +
+  geom_point(data = mcycle, aes(y = accel), alpha = 0.4) +
+  geom_ribbon(aes(ymin = fit - 1.96 * se, ymax = fit + 1.96 * se),
+              fill = "#56B4E9", alpha = 0.4) +
+  geom_line(linewidth = 1) +
+  labs(x = "Milliseconds after impact", y = "Acceleration (g)")
+```
+
+### Was `k` large enough?
+
+`k` is only an upper limit. If the `edf` comes close to it, the limit may be too tight. `k.check()` helps: a low p-value *and* an edf close to `k'` suggest increasing `k`.
+
+```{r}
+#| label: k-check
+set.seed(1)
+k.check(g1)
+```
+
+Here there is ample room. (Look at the residuals too, with `gam.check(g1)`: in these data the spread is much smaller before the impact, so the band there is too wide and elsewhere too narrow.)
+
+::: {.callout-note .deeper collapse="true"}
+## Going deeper: smoothers, edf and REML
+
+With basis matrix $X$ and penalty $\lambda\,\beta^\top S \beta$, the estimate is $\hat\beta = (X^\top X + \lambda S)^{-1} X^\top y$: generalised ridge regression. The fitted values are $\hat y = A_\lambda y$ and the effective degrees of freedom are $\operatorname{tr}(A_\lambda)$, which falls from the number of basis functions towards the dimension of the unpenalised space as $\lambda$ grows.
+
+The penalty can be read as a Gaussian prior $\beta \sim N(0, \sigma^2 S^{-}/\lambda)$, i.e. as a **random effect**; $\lambda$ becomes a ratio of variances that can be estimated by restricted maximum likelihood (`method = "REML"`), as in the [next lesson](43d-mixed-models.qmd). REML is less prone to undersmoothing than generalised cross-validation. The bands of `mgcv` come from this Bayesian view and have good coverage *averaged across x*, not at each single point.
+:::
+
+## 4. Several smooth effects: the additive model
+
+A **generalized additive model** replaces the slopes of a regression with smooth functions:
+
+$$
+g\{E(y)\} = \beta_0 + f_1(x_1) + f_2(x_2) + \dots
+$$
+
+It is *additive*, so each effect can still be drawn and read by itself, and *generalized*, because the link and the family of a [GLM](41-logistic-regression.qmd) are available (`family = binomial`, `poisson`...). We model log ozone from three weather variables:
+
+```{r}
+#| label: gam-air
+aq <- na.omit(airquality)
+g_air <- gam(log(Ozone) ~ s(Temp) + s(Wind) + s(Solar.R), data = aq,
+             method = "REML")
+summary(g_air)$s.table
+```
+
+```{r}
+#| label: fig-gam-air
+#| fig-cap: "Partial effects on log ozone, each with the others held constant, with partial residuals (dots) and 95% bands."
+#| fig-width: 8
+#| fig-height: 3.4
+par(mfrow = c(1, 3), cex = 1, mar = c(4, 4, 1, 0.5))
+plot(g_air, shade = TRUE, residuals = TRUE, pch = 16, cex = 0.4,
+     seWithMean = TRUE)
+par(mfrow = c(1, 1))
+```
+
+::: {.callout-tip .read-output}
+## How to read a partial-effect plot
+
+- The vertical axis is the **contribution** to the linear predictor, centred at 0: here a change in log ozone. A difference of 0.7 roughly doubles the ozone, since $e^{0.7} \approx 2$.
+- **Temperature**: ozone rises, more steeply when it is hot. **Wind**: ozone falls quickly at low wind speeds, then levels off. **Solar radiation**: increases, then saturates.
+- The marks at the bottom (*rug*) show where the data are. Where the band widens, the shape is a guess.
+:::
+
+### Is the curvature needed?
+
+```{r}
+#| label: gam-vs-lm
+m_air <- lm(log(Ozone) ~ Temp + Wind + Solar.R, data = aq)
+AIC(m_air, g_air)
+```
+
+The smooth model has an AIC lower by `r round(AIC(m_air) - AIC(g_air), 1)`: a moderate gain. The straight-line model is not bad, and it is easier to report. If a smooth has `edf` close to 1, simplify it to a linear term.
+
+::: {.callout-warning}
+## Consecutive days are not independent
+
+`airquality` is a daily series. If today's residual resembles yesterday's, the model has less information than it thinks: bands are too narrow and curves too wiggly. Look at `acf(residuals(g_air))`; `mgcv::gamm()` can include an autoregressive error.
+:::
+
+## 5. Between linear models and machine learning
+
+| | `lm()` | GAM | [Boosted trees](../10-ml/47-gradient-boosting.qmd) |
+|---|---|---|---|
+| Shape of effects | chosen by you | learned, smooth | learned, stepwise |
+| Interactions | those you write | those you write (`te(x1, x2)`) | found automatically |
+| Interpretation | coefficients | one plot per variable | indirect |
+| Uncertainty | exact under assumptions | approximate bands | not provided |
+
+::: {.callout-warning .pitfall}
+## Common pitfalls
+
+1. **Extrapolating.** Beyond the data a spline continues along its last direction, for no good reason.
+2. **Reading the p-value of `s(x)` as a test of non-linearity.** Compare with a linear model instead.
+3. **Giving a meaning to every bump.** Check whether a horizontal or straight line fits inside the band.
+4. **Two smooths of variables that move together.** This is *concurvity*, the non-linear cousin of collinearity: see `concurvity(g_air)`.
+5. **Leaving `k` at its default without checking.**
+:::
+
+## 6. Check your understanding
+
+::: {.callout-note collapse="true" icon="false"}
+## Q1. A smooth has edf = 1.0 and a tiny p-value. What is the shape of the effect?
+
+A straight line, clearly not flat. Replace `s(x)` by `x` and report the slope.
+:::
+
+::: {.callout-note collapse="true" icon="false"}
+## Q2. What happens to the edf when you raise k from 20 to 40 in `g1`?
+
+Very little: the penalty, not `k`, controls the complexity, provided `k` is large enough. Only the computing time grows.
+:::
+
+::: {.callout-note collapse="true" icon="false"}
+## Q3. Why is the training R² of a GAM with λ = 0 a bad guide?
+
+Without a penalty the curve also fits the noise, so the training error is optimistic: this is the overfitting of [lesson 40](40-model-selection.qmd).
+:::
+
+## 7. Exercises
+
+::: {.exercise}
+[★]{.stars} **Exercise 1 — a first GAM.** Fit `mpg ~ s(hp)` on `mtcars` with REML. How many effective degrees of freedom? Describe the shape in one sentence.
+
+::: {.callout-tip collapse="true"}
+## Solution
+
+```r
+g_hp <- gam(mpg ~ s(hp), data = mtcars, method = "REML")
+summary(g_hp)$s.table
+plot(g_hp, shade = TRUE, residuals = TRUE, pch = 16)
+```
+The edf is about 3: fuel economy falls quickly up to roughly 150–200 hp and then flattens. The far right depends on a single car (the Maserati Bora), so the band is wide there.
+:::
+:::
+
+::: {.exercise}
+[★★]{.stars} **Exercise 2 — the role of λ.** Refit `g1` with `sp = 1e-8`, `sp = 1` and `sp = 1e6` (`sp` fixes the smoothing parameter). Compare the edf and draw the three curves.
+
+::: {.callout-tip collapse="true"}
+## Solution
+
+```r
+fits <- lapply(c(1e-8, 1, 1e6), \(l)
+  gam(accel ~ s(times, k = 20), sp = l, data = mcycle))
+sapply(fits, \(f) sum(f$edf) - 1)
+plot(accel ~ times, data = mcycle, col = "grey60")
+for (i in 1:3) lines(t_grid$times, predict(fits[[i]], t_grid), col = i, lwd = 2)
+```
+From 19 effective degrees of freedom (all the basis functions, no penalty) down to 1 (a straight line). REML chose a value in between.
+:::
+:::
+
+::: {.exercise}
+[★★★]{.stars} **Exercise 3 — a smooth logistic model.** In the income example of [lesson 41](41-logistic-regression.qmd), age needed a quadratic term. Simulate a simpler version, with $\text{logit}(p) = -1 + 3\sin(2\pi x)$ and $n = 500$, and recover the curve with a GAM and `family = binomial`.
+
+::: {.callout-tip collapse="true"}
+## Solution
+
+```r
+set.seed(3)
+x <- runif(500)
+y <- rbinom(500, 1, plogis(-1 + 3 * sin(2 * pi * x)))
+g_bin <- gam(y ~ s(x), family = binomial, method = "REML")
+grid <- data.frame(x = seq(0, 1, length.out = 200))
+plot(grid$x, plogis(-1 + 3 * sin(2 * pi * grid$x)), type = "l", lty = 2,
+     xlab = "x", ylab = "P(y = 1)")
+lines(grid$x, predict(g_bin, grid, type = "response"), lwd = 2)
+```
+The solid curve follows the dashed truth without being told that it was a sine.
+:::
+:::
+
+## Summary
+
+| Function / idea | What it does |
+|---|---|
+| `lm(y ~ ns(x, df))` | Regression spline with a fixed complexity |
+| `gam(y ~ s(x), method = "REML")` | Penalised spline: complexity estimated from the data |
+| `edf` | Complexity used; 1 = straight line |
+| `k.check()`, `gam.check()` | Is `k` large enough? Are the residuals fine? |
+| `plot(g, shade = TRUE)` | Partial effects |
+
+- A spline is a linear model on basis functions; a penalty keeps it from overfitting.
+- GAMs give up the single slope but keep one readable effect per variable.
+
+::: {.callout-note collapse="true" icon="false"}
+## Further reading
+
+- Wood, *Generalized Additive Models: An Introduction with R* (2nd ed.), Chapman & Hall/CRC, 2017
+- James, Witten, Hastie & Tibshirani, *An Introduction to Statistical Learning* (2e), chapter 7, <https://www.statlearning.com>
+:::

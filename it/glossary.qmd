@@ -16,6 +16,10 @@ Usa la ricerca del browser (Ctrl/Cmd + F) o la ricerca del sito per trovare un t
 
 **Bootstrap** (*bootstrap*) — Stimare la variabilità di una statistica ricampionando ripetutamente, con reinserimento, i dati osservati. → [Lezione 31](lessons/07-probability/31-bootstrap.qmd)
 
+**Censura** (*censoring*) — Sapere solo che il tempo fino a un evento è più lungo di quello osservato, perché l'osservazione è finita prima dell'evento. → [Lezione 43e](lessons/09-regression/43e-survival.qmd)
+
+**Collider** (*collider*) — Una variabile causata da altre due. Aggiustare per essa, o selezionare in base a essa, crea tra le due un'associazione che non c'era. → [Lezione 37b](lessons/08-inference/37b-study-design.qmd)
+
 **Compromesso distorsione–varianza** (*bias–variance trade-off*) — I modelli semplici tendono a sbagliare in modo sistematico (distorsione); i modelli flessibili tendono a cambiare molto da un campione all'altro (varianza). Una buona previsione bilancia le due cose. → [Lezione 44](lessons/10-ml/44-ml-workflow.qmd)
 
 **Convalida incrociata** (*cross-validation*) — Stimare quanto bene un modello prevede dati nuovi stimandolo ripetutamente su una parte dei dati e verificandolo sul resto. → [Lezione 40](lessons/09-regression/40-model-selection.qmd)
@@ -42,6 +46,8 @@ Usa la ricerca del browser (Ctrl/Cmd + F) o la ricerca del sito per trovare un t
 
 **Distribuzione normale** (*normal distribution*) — La distribuzione simmetrica a campana, descritta dalla sua media e dalla sua deviazione standard. → [Lezione 29](lessons/07-probability/29-distributions.qmd)
 
+**Effetto causale** (*causal effect*) — La differenza tra ciò che accade a un'unità con il trattamento e ciò che sarebbe accaduto senza. Se ne osserva sempre solo uno dei due. → [Lezione 37b](lessons/08-inference/37b-study-design.qmd)
+
 **Errore di I tipo / di II tipo** (*type I / type II error*) — Rifiutare un'ipotesi nulla vera (falso positivo) / non rifiutare un'ipotesi nulla falsa (falso negativo). → [Lezione 33](lessons/08-inference/33-hypothesis-testing.qmd)
 
 **Errore standard (ES)** (*standard error, SE*) — La deviazione standard di una stima tra campioni ripetuti; misura la precisione della stima e diminuisce come $\sqrt{n}$. → [Lezione 30](lessons/07-probability/30-sampling-distributions.qmd)
@@ -53,6 +59,8 @@ Usa la ricerca del browser (Ctrl/Cmd + F) o la ricerca del sito per trovare un t
 **Fuga di informazioni** (*data leakage*) — Usare informazioni provenienti dai dati di test mentre si costruisce un modello (per esempio standardizzare prima di dividere i dati), il che fa sembrare le prestazioni migliori di quanto siano realmente. → [Lezione 44](lessons/10-ml/44-ml-workflow.qmd)
 
 **Gradi di libertà** (*degrees of freedom*) — In modo approssimativo, il numero di informazioni indipendenti che restano per stimare la variabilità; determinano la forma esatta delle distribuzioni t, χ² e F. → [Lezione 34](lessons/08-inference/34-t-tests.qmd)
+
+**Hazard ratio** (*hazard ratio*) — Il rapporto tra i tassi di evento di due gruppi in un dato istante, tra chi non ha ancora avuto l'evento. → [Lezione 43e](lessons/09-regression/43e-survival.qmd)
 
 **Indice di silhouette** (*silhouette*) — Per ogni osservazione, quanto è più vicina al proprio cluster che al cluster più vicino tra gli altri (da −1 a 1). → [Lezione 55](lessons/12-clustering/55-clustering-intro.qmd)
 
@@ -74,11 +82,19 @@ Usa la ricerca del browser (Ctrl/Cmd + F) o la ricerca del sito per trovare un t
 
 **Media / mediana** (*mean / median*) — La media aritmetica / il valore centrale dei dati ordinati. La mediana è robusta ai valori anomali; la media no. → [Lezione 22](lessons/05-descriptive/22-summary-statistics.qmd)
 
+**Mediatore** (*mediator*) — Una variabile attraverso cui una causa produce il suo effetto. Aggiustare per essa elimina una parte dell'effetto. → [Lezione 37b](lessons/08-inference/37b-study-design.qmd)
+
+**Modello additivo generalizzato (GAM)** (*generalised additive model*) — Un GLM in cui le pendenze sono sostituite da funzioni lisce dei predittori, stimate con una penalità sulle oscillazioni. → [Lezione 43c](lessons/09-regression/43c-splines-gam.qmd)
+
 **Modello lineare generalizzato (GLM)** (*generalised linear model*) — Un modello che collega la media della risposta a una combinazione lineare dei predittori tramite una funzione di legame, consentendo risposte binarie (logistica) o di conteggio (Poisson). → [Lezione 41](lessons/09-regression/41-logistic-regression.qmd)
+
+**Modello misto** (*mixed model*) — Una regressione con effetti fissi, comuni a tutti, ed effetti casuali, che variano da un gruppo all'altro. Si usa per dati raggruppati o ripetuti. → [Lezione 43d](lessons/09-regression/43d-mixed-models.qmd)
 
 **Odds ratio (rapporto degli odds)** (*odds ratio*) — Il rapporto tra gli odds di un evento in due gruppi; la misura d'effetto naturale della regressione logistica. → [Lezione 41](lessons/09-regression/41-logistic-regression.qmd)
 
 ## P–R
+
+**Pseudoreplicazione** (*pseudoreplication*) — Trattare misure ripetute della stessa unità come se fossero unità indipendenti. Rende gli errori standard troppo piccoli. → [Lezione 43d](lessons/09-regression/43d-mixed-models.qmd)
 
 **p-value** (*p-value*) — Assumendo vera l'ipotesi nulla, la probabilità di ottenere un risultato almeno altrettanto estremo di quello osservato. *Non* è la probabilità che l'ipotesi nulla sia vera. → [Lezione 33](lessons/08-inference/33-hypothesis-testing.qmd)
 
@@ -90,9 +106,13 @@ Usa la ricerca del browser (Ctrl/Cmd + F) o la ricerca del sito per trovare un t
 
 **Punteggio z** (*z-score*) — Di quante deviazioni standard un'osservazione si trova al di sopra o al di sotto della media. → [Lezione 22](lessons/05-descriptive/22-summary-statistics.qmd)
 
+**Randomizzazione** (*randomisation*) — Assegnare i trattamenti a caso, così che i gruppi siano in media confrontabili in tutto, misurato o no. → [Lezione 37b](lessons/08-inference/37b-study-design.qmd)
+
 **Regolarizzazione (penalizzazione)** (*regularisation, penalisation*) — Contrarre i coefficienti del modello verso zero (ridge, lasso) per ridurre la varianza e il sovradattamento. → [Lezione 43](lessons/09-regression/43-penalized-regression.qmd)
 
 **Regressione logistica** (*logistic regression*) — Un GLM per una risposta binaria che modella il logaritmo degli odds (log-odds) dell'evento come funzione lineare dei predittori. → [Lezione 41](lessons/09-regression/41-logistic-regression.qmd)
+
+**Regressione quantilica** (*quantile regression*) — Un modello per un quantile condizionato (ad esempio la mediana o il 90° percentile) invece che per la media. → [Lezione 43b](lessons/09-regression/43b-quantile-regression.qmd)
 
 **Residuo** (*residual*) — Valore osservato meno il valore previsto dal modello. → [Lezione 38](lessons/09-regression/38-simple-regression.qmd)
 
@@ -110,7 +130,11 @@ Usa la ricerca del browser (Ctrl/Cmd + F) o la ricerca del sito per trovare un t
 
 **Sovradattamento** (*overfitting*) — Quando un modello impara il rumore dei dati di addestramento e prevede male i dati nuovi. → [Lezione 40](lessons/09-regression/40-model-selection.qmd)
 
+**Spline** (*spline*) — Una curva fatta di pezzi di polinomio raccordati in modo liscio in punti detti nodi. → [Lezione 43c](lessons/09-regression/43c-splines-gam.qmd)
+
 **Stima / stimatore** (*estimate / estimator*) — Un numero calcolato da un campione (stima) mediante una regola (stimatore) per approssimare una quantità ignota della popolazione. → [Lezione 30](lessons/07-probability/30-sampling-distributions.qmd)
+
+**Stimatore di Kaplan–Meier** (*Kaplan–Meier estimator*) — Una curva a gradini che stima nel tempo la proporzione ancora senza evento, usando correttamente le osservazioni censurate. → [Lezione 43e](lessons/09-regression/43e-survival.qmd)
 
 **Teorema del limite centrale (TLC)** (*Central Limit Theorem, CLT*) — Per campioni grandi, la distribuzione campionaria di una media è approssimativamente normale, qualunque sia la forma della popolazione. → [Lezione 30](lessons/07-probability/30-sampling-distributions.qmd)
 
@@ -129,5 +153,7 @@ Usa la ricerca del browser (Ctrl/Cmd + F) o la ricerca del sito per trovare un t
 **Variabile dummy (indicatrice)** (*dummy variable*) — Una colonna 0/1 che rappresenta in un modello un livello di una variabile categoriale. → [Lezione 39](lessons/09-regression/39-multiple-regression.qmd)
 
 **Varianza** (*variance*) — La media dei quadrati delle distanze dalla media (con divisore $n-1$ in un campione). → [Lezione 22](lessons/05-descriptive/22-summary-statistics.qmd)
+
+**Verosimiglianza** (*likelihood*) — Quanto sono probabili i dati osservati, vista come funzione dei parametri di un modello. La stima di massima verosimiglianza è il valore in cui è massima. → [Lezione 40b](lessons/09-regression/40b-likelihood.qmd)
 
 **Vettorizzazione** (*vectorisation*) — Applicare un'operazione a un intero vettore in una volta sola, anziché elemento per elemento in un ciclo. → [Lezione 4](lessons/01-foundations/04-vectors.qmd)

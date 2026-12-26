@@ -1,0 +1,357 @@
+---
+title: "Mixed models for grouped and repeated data"
+subtitle: "When observations are not independent"
+description: "Recognise clustered and repeated measurements, see what goes wrong when they are ignored, fit random intercepts and slopes with lme4, read variance components, and understand partial pooling."
+---
+
+::: {.lesson-meta}
+[Level 4 · Models & learning]{.level-4} [⏱ ~100 min]{} [Prerequisites: [Multiple regression](39-multiple-regression.qmd), [Likelihood](40b-likelihood.qmd), [Poisson regression](42-poisson-regression.qmd)]{}
+:::
+
+::: {.callout-note .objectives}
+## Learning objectives
+
+By the end of this lesson you will be able to:
+
+- identify the **statistical unit** and spot **pseudoreplication**;
+- explain the difference between **fixed** and **random** effects;
+- fit random-intercept and random-slope models with `lmer()`;
+- interpret **variance components** and the intraclass correlation;
+- explain **partial pooling**, and extend the idea to binary outcomes with `glmer()`.
+:::
+
+```{r}
+#| label: setup
+#| include: false
+source(here::here("_common.R"))
+```
+
+```{r}
+#| label: packages
+library(lme4)
+library(ggplot2)
+```
+
+## 1. How many observations do you really have?
+
+Ten schools take part in a study: five use a new method, five the old one. In each school 20 pupils take a test. Is the sample size 200 or 10?
+
+Pupils of the same school share teachers, neighbourhood and habits, so their scores resemble each other. And the *method* was assigned to **schools**, not to pupils. Let us simulate such studies when the method has **no effect at all**, and count the false alarms at the 5% level:
+
+```{r}
+#| label: pseudoreplication
+set.seed(8)
+one_study <- function() {
+  school <- rep(1:10, each = 20)
+  method <- rep(0:1, each = 100)
+  y <- rnorm(10)[school] + rnorm(200)     # school effect + pupil noise
+  school_mean <- tapply(y, school, mean)
+  c(pupils  = summary(lm(y ~ method))$coefficients[2, 4],
+    schools = t.test(school_mean[1:5], school_mean[6:10],
+                     var.equal = TRUE)$p.value)
+}
+false_alarms <- rowMeans(replicate(2000, one_study()) < 0.05)
+false_alarms
+```
+
+Treating the pupils as independent gives a "significant" result in `r round(100 * false_alarms[1])`% of the studies, although nothing is going on. This error has a name, **pseudoreplication**, and it is one of the most common in published research. Comparing the school means restores the promised 5%.
+
+Averages are a correct but blunt solution: they waste information when groups have different sizes, or when the predictor varies *within* the groups. **Mixed models** handle all this in a single framework.
+
+## 2. Repeated measurements: the sleep study
+
+In `sleepstudy` (package **lme4**), 18 lorry drivers had their sleep restricted; the average reaction time (ms) was measured on each of 10 days. That makes 180 rows but **18 people**.
+
+```{r}
+#| label: fig-sleep
+#| fig-cap: "Reaction time over the days of sleep restriction, one panel per driver, with separate least-squares lines. Both the starting level and the slope differ from person to person."
+#| fig-height: 6
+ggplot(sleepstudy, aes(Days, Reaction)) +
+  geom_point(size = 1) +
+  geom_smooth(method = "lm", formula = y ~ x, se = FALSE, linewidth = 0.7) +
+  facet_wrap(~ Subject, ncol = 6) +
+  scale_x_continuous(breaks = c(0, 5)) +
+  labs(x = "Days", y = "Reaction time (ms)")
+```
+
+Three strategies are possible:
+
+1. **Complete pooling**: one line for everybody, ignoring who is who. The error of Section 1.
+2. **No pooling**: a separate regression for each driver. 36 coefficients, each based on 10 points, and nothing about drivers *in general*.
+3. **Partial pooling**: each driver has their own line, but the lines come from a **common population**, whose mean and spread we estimate. This is the mixed model.
+
+## 3. Fixed and random effects
+
+For day $j$ of driver $i$:
+
+$$
+\text{Reaction}_{ij} = \underbrace{(\beta_0 + \beta_1\,\text{Days}_{ij})}_{\text{average driver}} + \underbrace{(b_{0i} + b_{1i}\,\text{Days}_{ij})}_{\text{deviation of driver } i} + \varepsilon_{ij} .
+$$
+
+- $\beta_0, \beta_1$ are **fixed effects**: unknown constants, as in any regression.
+- $b_{0i}, b_{1i}$ are **random effects**: they vary from driver to driver, with mean 0 and standard deviations to be estimated. We assume they are normal.
+
+In `lmer()` the random part goes in brackets: `(what varies | by which group)`.
+
+| Formula | Meaning |
+|---|---|
+| `(1 | Subject)` | each subject has its own level, same slope |
+| `(Days | Subject)` | each subject has its own level **and** slope, possibly correlated |
+| `(1 | school/class)` | classes within schools (nested) |
+
+```{r}
+#| label: fit-slopes
+m_int   <- lmer(Reaction ~ Days + (1 | Subject), data = sleepstudy)
+m_slope <- lmer(Reaction ~ Days + (Days | Subject), data = sleepstudy)
+summary(m_slope)
+```
+
+```{r}
+#| label: extract
+#| include: false
+vc <- as.data.frame(VarCorr(m_slope))
+sd_int <- vc$sdcor[1]; sd_day <- vc$sdcor[2]; sd_res <- vc$sdcor[4]
+b <- fixef(m_slope)
+se_of <- function(m) coef(summary(m))["Days", "Std. Error"]
+```
+
+::: {.callout-tip .read-output}
+## How to read this output
+
+- **Fixed effects**: the average driver starts at `r round(b[1])` ms and slows down by `r round(b[2], 1)` ms per day (SE `r round(se_of(m_slope), 1)`).
+- **Random effects**, column *Std.Dev.*: drivers differ in starting level (SD `r round(sd_int)` ms) and in slope (SD `r round(sd_day, 1)` ms per day).
+- Under normality about 95% of drivers have a slope within `r round(b[2], 1)` ± 2 × `r round(sd_day, 1)`, i.e. from about `r round(b[2] - 2 * sd_day)` to `r round(b[2] + 2 * sd_day)` ms per day: a few hardly suffer at all, others a lot. **That is a finding, not a nuisance.**
+- **Residual**: day-to-day variation within the same person (SD `r round(sd_res)` ms).
+- **No p-values**: with few groups the reference distribution of $t$ is not known exactly, and the authors of lme4 chose not to print one. Package **lmerTest** adds approximate ones; a confidence interval is more useful.
+:::
+
+```{r}
+#| label: intervals
+#| message: false
+ci_slope <- confint(m_slope, oldNames = FALSE)
+round(ci_slope, 2)
+```
+
+These are likelihood-ratio (*profile*) intervals, the ones you met in the [likelihood lesson](40b-likelihood.qmd).
+
+## 4. What changes if you ignore the structure?
+
+```{r}
+#| label: compare-se
+m_lm <- lm(Reaction ~ Days, data = sleepstudy)
+data.frame(
+  model = c("lm (ignores drivers)", "random intercept", "random slope"),
+  slope = c(coef(m_lm)[2], fixef(m_int)[2], fixef(m_slope)[2]),
+  SE = c(se_of(m_lm), se_of(m_int), se_of(m_slope))
+)
+```
+
+The estimated slope is identical, because every driver was measured on the same days. The **standard errors** are not: `lm()` and the random-intercept model are both too optimistic, since neither admits that drivers *differ in slope*. **The random part must include the slope of any predictor that varies within the groups**, whenever the data allow it to be estimated.
+
+```{r}
+#| label: lrt-random
+anova(m_int, m_slope, refit = FALSE)
+```
+
+The data strongly support different slopes. (The hypothesis "variance = 0" lies on the boundary, so this p-value is conservative: the true one is even smaller.)
+
+### Intraclass correlation
+
+In the random-intercept model, the share of variance due to differences between groups is the **intraclass correlation**, which is also the correlation between two measurements of the same subject:
+
+```{r}
+#| label: icc
+v <- as.data.frame(VarCorr(m_int))$vcov
+icc <- v[1] / sum(v)
+icc
+```
+
+Here `r round(100 * icc)`% of the variation not explained by the days is between drivers. With an ICC of 0 you could use `lm()`; as it approaches 1, measuring the same person again adds almost nothing.
+
+## 5. Partial pooling: borrowing strength
+
+`coef()` gives the predicted line of each driver. We compare it with the separate regressions:
+
+```{r}
+#| label: fig-shrinkage
+#| fig-cap: "Intercept and slope of each driver: separate regressions (grey) and mixed model (orange). Lines show how each estimate is pulled towards the average driver (black cross), the more so the further away it is."
+separate <- coef(lme4::lmList(Reaction ~ Days | Subject, data = sleepstudy))
+partial  <- coef(m_slope)$Subject
+shrink <- data.frame(x0 = separate[, 1], y0 = separate[, 2],
+                     x1 = partial[, 1], y1 = partial[, 2])
+ggplot(shrink) +
+  geom_segment(aes(x0, y0, xend = x1, yend = y1), colour = "grey60") +
+  geom_point(aes(x0, y0), colour = "grey50") +
+  geom_point(aes(x1, y1), colour = "#D55E00") +
+  annotate("point", x = b[1], y = b[2], shape = 4, size = 4, stroke = 1.5) +
+  labs(x = "Intercept (ms)", y = "Slope (ms per day)")
+```
+
+Extreme estimates based on 10 noisy points are probably extreme partly by chance. The model **shrinks** them towards the mean, by an amount that depends on how noisy the group is and how much groups truly differ. It is the same logic as [ridge regression](43-penalized-regression.qmd), with the strength of the penalty estimated from the data. Groups with few observations borrow more from the others.
+
+::: {.callout-note .deeper collapse="true"}
+## Going deeper: marginal likelihood, BLUPs and REML
+
+In matrix form $y = X\beta + Zb + \varepsilon$, with $b \sim N(0, G)$ and $\varepsilon \sim N(0, \sigma^2 I)$ (covariance notation). Integrating out $b$,
+
+$$
+y \sim N(X\beta,\; V), \qquad V = Z G Z^\top + \sigma^2 I .
+$$
+
+So a random effect is a way to write a **correlated** covariance matrix. Given $V$, $\hat\beta$ is generalised least squares, and the best linear unbiased predictor is $\hat b = G Z^\top V^{-1}(y - X\hat\beta)$: a posterior mean. For a random intercept with $n_i$ observations the shrinkage factor is $\sigma_b^2 / (\sigma_b^2 + \sigma^2/n_i)$.
+
+ML estimates of the variances are biased downwards because they ignore the degrees of freedom used for $\beta$. **REML** maximises the likelihood of contrasts that do not involve $\beta$; for a simple linear model it gives RSS/(n − p). REML likelihoods are comparable only between models with the **same fixed effects**: to compare fixed effects, refit with ML (`anova()` does so by default).
+:::
+
+## 6. Checking the model
+
+```{r}
+#| label: fig-diagnostics
+#| fig-cap: "Residuals against fitted values, and normal Q-Q plot of the residuals. A few observations have heavier tails than a normal."
+#| fig-width: 8
+#| fig-height: 4
+par(mfrow = c(1, 2))
+plot(fitted(m_slope), resid(m_slope), xlab = "Fitted", ylab = "Residuals")
+abline(h = 0, lty = 2)
+qqnorm(resid(m_slope), main = "", xlab = "Normal quantiles",
+       ylab = "Residuals")
+qqline(resid(m_slope))
+par(mfrow = c(1, 1))
+```
+
+Besides the usual checks, look at two things specific to these models:
+
+- **`boundary (singular) fit`**: a variance estimated as 0 or a correlation of ±1. The random part is too rich for the data; simplify it.
+- **Correlation over time**: days close together may be more alike than distant ones even within a person. If residuals show it, `nlme::lme()` allows autoregressive errors.
+
+## 7. Binary and count outcomes: `glmer()`
+
+`cbpp` records new cases of a cattle disease (*contagious bovine pleuropneumonia*) in 15 herds over four periods. Animals of the same herd share the exposure, so we add a random intercept per herd to a logistic regression:
+
+```{r}
+#| label: glmer
+m_cbpp <- glmer(cbind(incidence, size - incidence) ~ period + (1 | herd),
+                family = binomial, data = cbpp)
+est <- coef(summary(m_cbpp))
+round(cbind(OR = exp(est[, 1]),
+            lower = exp(est[, 1] - 1.96 * est[, 2]),
+            upper = exp(est[, 1] + 1.96 * est[, 2]))[-1, ], 2)
+VarCorr(m_cbpp)
+```
+
+::: {.callout-important}
+## These odds ratios are conditional on the herd
+
+In period 2 the odds of a new case are `r round(exp(est[2, 1]), 2)` times those of period 1 **for the same herd**. In a linear mixed model the conditional and the population-average effects coincide; with a logit link they do **not**: the population-average odds ratio is closer to 1. Say which one you report. For the marginal version, use generalised estimating equations (GEE) or average the predictions over the herds.
+:::
+
+## 8. Fixed or random?
+
+| Ask yourself | Fixed | Random |
+|---|---|---|
+| Are these *specific* levels of interest? | yes: drug A, B, C | no: they are a sample of patients, herds, schools |
+| Would a new study have the same levels? | yes | no |
+| How many levels? | any | at least 5–6, better more than 10: a variance cannot be estimated from 3 values |
+
+::: {.callout-warning .pitfall}
+## Common pitfalls
+
+1. **Counting rows instead of units.** For an effect that varies *between* subjects, the relevant $n$ is the number of subjects.
+2. **Forgetting the random slope** of a predictor that varies within subjects.
+3. **Codes that repeat across groups.** If each school has a "class 1", write `(1 | school/class)`; `(1 | class)` would merge different classes.
+4. **Comparing different fixed effects with REML likelihoods.**
+5. **Assuming that random effects absorb confounding.** They assume the group effects are *unrelated* to the predictors; if schools with rich pupils choose the new method, the bias remains.
+:::
+
+## 9. Check your understanding
+
+::: {.callout-note collapse="true" icon="false"}
+## Q1. You measure blood pressure 3 times on each of 40 patients, 20 per treatment. Write the random part of the model. What is the sample size for the treatment effect?
+
+`(1 | patient)`; the treatment varies between patients, so what counts is 40 patients, not 120 measurements. Repeating the measurement reduces only the within-patient noise.
+:::
+
+::: {.callout-note collapse="true" icon="false"}
+## Q2. How does a paired t-test relate to a mixed model?
+
+With two measurements per subject and no missing values, the paired t-test corresponds to `lmer(y ~ condition + (1 | subject))`: same estimate and same t (as long as the estimated subject variance is positive). The mixed model also works with missing values, more than two occasions and covariates.
+:::
+
+::: {.callout-note collapse="true" icon="false"}
+## Q3. A new driver arrives, with no measurements. What does the model predict for day 5?
+
+The population line, about `r round(b[1] + 5 * b[2])` ms, with a large uncertainty that includes the differences between drivers. In R: `predict(m_slope, newdata, re.form = NA)`.
+:::
+
+## 10. Exercises
+
+::: {.exercise}
+[★]{.stars} **Exercise 1 — paired data revisited.** In the built-in `sleep` data, 10 patients received two drugs. Fit `lmer(extra ~ group + (1 | ID), data = sleep)` and compare the t value with a paired t-test.
+
+::: {.callout-tip collapse="true"}
+## Solution
+
+```r
+coef(summary(lmer(extra ~ group + (1 | ID), data = sleep)))
+with(sleep, t.test(extra[group == 2], extra[group == 1], paired = TRUE))
+```
+Both give a difference of 1.58 hours and t ≈ 4.06.
+:::
+:::
+
+::: {.exercise}
+[★★]{.stars} **Exercise 2 — growth curves.** `nlme::Orthodont` contains a dental distance (mm) for 27 children at ages 8, 10, 12 and 14. Do boys and girls grow at different speeds? Fit `distance ~ age * Sex` with a random intercept per child and interpret the interaction.
+
+::: {.callout-tip collapse="true"}
+## Solution
+
+```r
+orth <- as.data.frame(nlme::Orthodont)
+m_orth <- lmer(distance ~ age * Sex + (1 | Subject), data = orth)
+coef(summary(m_orth))
+confint(m_orth, "age:SexFemale", quiet = TRUE)
+```
+Boys grow by about 0.78 mm per year, girls by 0.30 mm per year less; the interval for the difference excludes 0. Age varies within children, so a random slope is worth trying: `(age | Subject)`. Here the slope variance is small and the conclusion does not change.
+:::
+:::
+
+::: {.exercise}
+[★★★]{.stars} **Exercise 3 — does the mixed model fix the false alarms?** Repeat the simulation of Section 1 (use 500 replicates) with `lmer(y ~ method + (1 | school))`, rejecting when $|t|$ exceeds 1.96 and when it exceeds the 97.5% quantile of a t with 8 degrees of freedom.
+
+::: {.callout-tip collapse="true"}
+## Solution
+
+```r
+set.seed(9)
+t_val <- replicate(500, {
+  school <- rep(1:10, each = 20)
+  method <- rep(0:1, each = 100)
+  y <- rnorm(10)[school] + rnorm(200)
+  coef(summary(lmer(y ~ method + (1 | school))))[2, 3]
+})
+c(normal = mean(abs(t_val) > 1.96), t8 = mean(abs(t_val) > qt(0.975, 8)))
+```
+Far fewer than with `lm()`, but the normal threshold still rejects too often (around 8–9%): with 10 schools the degrees of freedom are 8, not infinite. The t quantile brings the rate back near 5%. This is why the number of **groups** matters and why lme4 is cautious about p-values.
+:::
+:::
+
+## Summary
+
+| Function / idea | What it does |
+|---|---|
+| `lmer(y ~ x + (1 | g))` | Each group has its own level |
+| `lmer(y ~ x + (x | g))` | Each group has its own level and slope |
+| `glmer(..., family = )` | The same for binary and count outcomes; conditional effects |
+| `VarCorr()`, ICC | How much groups differ |
+| `confint()` | Profile intervals, also for the variances |
+
+- First question for any dataset: **what is the independent unit?**
+- Random effects describe a population of groups, and each group borrows information from the others.
+
+::: {.callout-note collapse="true" icon="false"}
+## Further reading
+
+- Bates, Mächler, Bolker & Walker (2015). Fitting linear mixed-effects models using lme4. *Journal of Statistical Software*, 67(1). <https://doi.org/10.18637/jss.v067.i01>
+- Gelman & Hill, *Data Analysis Using Regression and Multilevel/Hierarchical Models*, Cambridge University Press, 2007
+- Pinheiro & Bates, *Mixed-Effects Models in S and S-PLUS*, Springer, 2000
+:::

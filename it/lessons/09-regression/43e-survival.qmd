@@ -1,0 +1,378 @@
+---
+title: "Analisi della sopravvivenza"
+subtitle: "Il tempo fino a un evento, quando alcuni eventi non sono ancora accaduti"
+description: "Gestisci i tempi censurati, stima le curve di sopravvivenza con Kaplan–Meier, confronta i gruppi con il log-rank test, stima e interpreta un modello di Cox e verifica l'ipotesi di rischi proporzionali."
+---
+
+::: {.lesson-meta}
+[Livello 4 · Modelli e apprendimento]{.level-4} [⏱ ~100 min]{} [Prerequisiti: [Verosimiglianza](40b-likelihood.qmd), [Regressione logistica](41-logistic-regression.qmd)]{}
+:::
+
+::: {.callout-note .objectives}
+## Obiettivi di apprendimento
+
+Al termine di questa lezione sarai in grado di:
+
+- spiegare la **censura** e perché eliminarla o ignorarla è sbagliato;
+- definire la **funzione di sopravvivenza** e il **rischio istantaneo** (*hazard*);
+- calcolare una stima di **Kaplan–Meier** a mano e con `survfit()`;
+- confrontare gruppi con il **log-rank** test;
+- stimare un **modello di Cox**, interpretare gli hazard ratio e verificare i **rischi proporzionali**.
+:::
+
+```{r}
+#| label: setup
+#| include: false
+source(here::here("_common.R"))
+```
+
+```{r}
+#| label: packages
+library(survival)
+library(ggplot2)
+```
+
+## 1. Il problema: tempi di attesa che non hai finito di osservare
+
+Quanto resta un cliente, quanto dura una lampadina, quanto vive un paziente dopo la diagnosi? Quando lo studio finisce, alcuni clienti ci sono ancora. Di loro sappiamo solo che il tempo è **più lungo di** quello osservato. Sono dati **censurati a destra**.
+
+`lung` (pacchetto **survival**) segue 228 pazienti con tumore polmonare avanzato. `time` è in giorni; `status` vale 1 se censurato e 2 se deceduto. Ricodifichiamo ciò che serve:
+
+```{r}
+#| label: data
+lung2 <- transform(lung,
+  died = as.integer(status == 2),
+  sex = factor(sex, levels = 1:2, labels = c("maschio", "femmina")))
+head(lung2[, c("time", "died", "sex", "age")])
+table(lung2$died)
+```
+
+```{r}
+#| label: fig-censoring
+#| fig-cap: "Osservazione di 15 pazienti. Un punto pieno è un decesso; un cerchio vuoto indica che il paziente era ancora vivo all'ultimo contatto."
+some <- lung2[seq(1, 225, by = 16), ]
+some <- some[order(some$time), ]
+some$id <- seq_len(nrow(some))
+some$end <- factor(some$died, levels = 1:0, labels = c("decesso", "censurato"))
+ggplot(some, aes(time, id)) +
+  geom_segment(aes(x = 0, xend = time, yend = id), colour = "grey60") +
+  geom_point(aes(shape = end), size = 3) +
+  scale_shape_manual(values = c(16, 1)) +
+  labs(x = "Giorni dall'arruolamento", y = "Paziente", shape = NULL)
+```
+
+### Due errori allettanti
+
+Dati simulati mostrano il danno, perché conosciamo la risposta. I tempi veri sono esponenziali con media 10; ogni soggetto è osservato solo fino a un istante casuale.
+
+```{r}
+#| label: naive
+set.seed(10)
+true_time <- rexp(5000, rate = 1 / 10)
+censor <- runif(5000, 0, 20)
+obs <- pmin(true_time, censor)
+event <- true_time <= censor
+naive <- c(solo_eventi = mean(obs[event]), ignora_censura = mean(obs),
+           corretta = sum(obs) / sum(event))
+naive
+```
+
+Tenere solo i tempi completi, o trattare quelli censurati come se fossero eventi, sottostima la media di circa la metà: i tempi lunghi sono proprio quelli che vengono tagliati. L'ultimo valore, tempo totale diviso numero di eventi, è la stima di [massima verosimiglianza](40b-likelihood.qmd) per dati esponenziali censurati, ed è corretto.
+
+## 2. Due modi di descrivere un tempo
+
+- **Funzione di sopravvivenza** $S(t) = P(T > t)$: la proporzione ancora senza evento dopo il tempo $t$. Parte da 1 e non cresce mai.
+- **Rischio istantaneo** (*hazard*) $h(t)$: il tasso di eventi al tempo $t$ **tra chi è arrivato fin lì**. Non è una probabilità e può superare 1. Per gli esseri umani è alto alla nascita, basso in gioventù, crescente in vecchiaia.
+
+::: {.callout-note .deeper collapse="true"}
+## Per approfondire: le relazioni, e la verosimiglianza con censura
+
+$$
+h(t) = \lim_{\Delta \downarrow 0} \frac{P(t \le T < t + \Delta \mid T \ge t)}{\Delta} = \frac{f(t)}{S(t)},
+\qquad S(t) = \exp\Big\{-\int_0^t h(u)\,du\Big\} .
+$$
+
+Un evento in $t_i$ contribuisce alla verosimiglianza con $f(t_i)$, un tempo censurato con $S(t_i)$. Con $\delta_i = 1$ per gli eventi,
+
+$$
+L(\theta) = \prod_i f(t_i)^{\delta_i} S(t_i)^{1 - \delta_i} = \prod_i h(t_i)^{\delta_i} S(t_i) .
+$$
+
+Per l'esponenziale $h = \lambda$, quindi $\ell = d\log\lambda - \lambda\sum t_i$ e $\hat\lambda = d/\sum t_i$, con $d$ numero di eventi. La fattorizzazione richiede una **censura non informativa**: date le covariate, essere censurato in $t$ non dice nulla sul futuro di quel soggetto. I dati non possono verificarlo.
+:::
+
+## 3. Lo stimatore di Kaplan–Meier
+
+Sei pazienti: eventi a 3, 5, 5 e 9 mesi; censurati a 4 e 7. Sopravvivere oltre ciascun evento = arrivarci **e** superare quel passo:
+
+| Tempo | A rischio | Eventi | Sopravvivenza al passo | $\hat S(t)$ |
+|---|---|---|---|---|
+| 3 | 6 | 1 | 5/6 | 0.833 |
+| 5 | 4 (uno censurato a 4) | 2 | 2/4 | 0.417 |
+| 9 | 1 (uno censurato a 7) | 1 | 0/1 | 0 |
+
+I pazienti censurati contano come *a rischio* finché non escono: la loro informazione parziale viene usata, non buttata.
+
+```{r}
+#| label: km-hand
+summary(survfit(Surv(c(3, 4, 5, 5, 7, 9), c(1, 0, 1, 1, 0, 1)) ~ 1))$surv
+```
+
+`Surv(time, event)` unisce le due colonne; `~ 1` significa un'unica curva per tutti. Ora i dati reali:
+
+```{r}
+#| label: km-lung
+km <- survfit(Surv(time, died) ~ sex, data = lung2)
+km
+summary(km, times = 365)
+```
+
+```{r}
+#| label: fig-km
+#| fig-cap: "Curve di Kaplan–Meier con bande al 95%. Le crocette sono pazienti censurati. La linea punteggiata indica le mediane."
+km_df <- data.frame(time = km$time, surv = km$surv, lower = km$lower,
+                    upper = km$upper, censored = km$n.censor > 0,
+                    sex = rep(levels(lung2$sex), km$strata))
+# le curve partono da 1, quando non è ancora morto nessuno
+km_df <- rbind(data.frame(time = 0, surv = 1, lower = 1, upper = 1,
+                          censored = FALSE, sex = levels(lung2$sex)), km_df)
+km_df$sex <- factor(km_df$sex, levels = levels(lung2$sex))
+ggplot(km_df, aes(time, surv, colour = sex)) +
+  geom_step(aes(y = lower), linetype = "dotted", alpha = 0.7) +
+  geom_step(aes(y = upper), linetype = "dotted", alpha = 0.7) +
+  geom_step(linewidth = 1) +
+  geom_point(data = subset(km_df, censored), shape = 3) +
+  geom_hline(yintercept = 0.5, linetype = "dashed", colour = "grey50") +
+  scale_y_continuous(limits = c(0, 1)) +
+  labs(x = "Giorni", y = "Proporzione di sopravvissuti", colour = NULL)
+```
+
+```{r}
+#| label: km-values
+#| include: false
+km_tab <- summary(km)$table
+s365 <- summary(km, times = 365)$surv
+```
+
+::: {.callout-tip .read-output}
+## Come leggerlo
+
+- **Sopravvivenza mediana**: dove la curva attraversa 0.5. `r km_tab[1, "median"]` giorni per gli uomini, `r km_tab[2, "median"]` per le donne. Usa la mediana e non la media, che dipenderebbe dalla coda non osservata.
+- **Sopravvivenza a un anno**: `r round(100 * s365[1])`% contro `r round(100 * s365[2])`%.
+- **L'estremità destra** poggia su pochissimi pazienti: guarda `n.risk` prima di commentarla.
+- Una curva che non scende mai sotto 0.5 **non ha** una mediana stimata (`NA`): è un'informazione, non un errore.
+:::
+
+## 4. Confrontare le curve: il log-rank test
+
+A ogni decesso, dato chi è ancora a rischio, quanti decessi ci aspetteremmo in ciascun gruppo se il sesso non contasse? Il **log-rank test** somma gli osservati meno gli attesi su tutti i tempi di evento.
+
+```{r}
+#| label: logrank
+lr <- survdiff(Surv(time, died) ~ sex, data = lung2)
+lr
+```
+
+Gli uomini sono morti più dell'atteso e le donne meno (p = `r format.pval(lr$pvalue, digits = 1)`). Il test confronta **le curve intere**; è più potente quando un rischio è un multiplo costante dell'altro, e può non accorgersi di curve che si incrociano. Non misura quanto è grande la differenza: per questo serve un modello.
+
+## 5. Il modello di Cox
+
+$$
+h(t \mid x) = h_0(t)\, \exp(\beta_1 x_1 + \beta_2 x_2 + \dots) .
+$$
+
+Il **rischio di base** $h_0(t)$ può avere qualsiasi forma e non viene specificato; le covariate lo moltiplicano per un fattore che **non dipende dal tempo**. Da qui il nome *rischi proporzionali*. $e^{\beta}$ è un **hazard ratio** (HR).
+
+`ph.ecog` è un punteggio di stato funzionale assegnato dal medico: 0 = pienamente attivo, 1 = limitato, 2 = a letto meno di metà della giornata. Lasciamo fuori l'unico paziente con punteggio 3 e quello con punteggio mancante.
+
+```{r}
+#| label: cox
+lung3 <- subset(lung2, ph.ecog <= 2)
+lung3$ecog <- factor(lung3$ph.ecog)
+m_cox <- coxph(Surv(time, died) ~ sex + age + ecog, data = lung3)
+summary(m_cox)
+```
+
+```{r}
+#| label: cox-values
+#| include: false
+hr <- summary(m_cox)$conf.int
+```
+
+::: {.callout-tip .read-output}
+## Come leggere questo output
+
+- `exp(coef)` è l'hazard ratio. **Sesso**: in ogni istante, tra chi è ancora vivo, le donne muoiono a un tasso pari a `r round(hr[1, 1], 2)` volte quello degli uomini di pari età e punteggio ECOG (IC 95% `r round(hr[1, 3], 2)`–`r round(hr[1, 4], 2)`), cioè inferiore del `r round(100 * (1 - hr[1, 1]))`%.
+- **Età**: HR `r round(hr[2, 1], 3)` *per anno*, con un intervallo che include 1. Su 10 anni diventa $`r round(hr[2, 1], 3)`^{10} \approx `r round(hr[2, 1]^10, 2)`$.
+- **ECOG 2 vs 0**: HR `r round(hr[4, 1], 1)`. Lo stato generale è il predittore più forte.
+- **Concordance** (`r round(m_cox$concordance["concordance"], 2)`): in quante coppie confrontabili il paziente con rischio previsto più alto è morto prima. 0.5 è il lancio di una moneta: questo modello descrive bene i gruppi, ma prevede male i singoli.
+:::
+
+::: {.callout-important}
+## Che cosa un hazard ratio non è
+
+HR = 0.58 **non** significa "42% di morti in meno" (prima o poi muoiono tutti) né "vive il 42% in più". Confronta *tassi tra i sopravvissuti*. Per comunicare il risultato aggiungi quantità assolute: la sopravvivenza mediana o quella a un anno.
+:::
+
+Le curve previste per due profili di pazienti fanno proprio questo:
+
+```{r}
+#| label: fig-cox-curves
+#| fig-cap: "Sopravvivenza prevista dal modello di Cox per una donna di 63 anni con ECOG 0 e con ECOG 2."
+profiles <- data.frame(sex = "femmina", age = 63, ecog = c("0", "2"))
+sf <- survfit(m_cox, newdata = profiles)
+plot(sf, col = c("#0072B2", "#D55E00"), lwd = 2,
+     xlab = "Giorni", ylab = "Sopravvivenza prevista")
+legend("topright", c("ECOG 0", "ECOG 2"), col = c("#0072B2", "#D55E00"),
+       lwd = 2, bty = "n")
+```
+
+::: {.callout-note .deeper collapse="true"}
+## Per approfondire: la verosimiglianza parziale
+
+A ogni tempo di evento $t_i$, dati l'insieme a rischio $R_i$ e il fatto che avviene un decesso, la probabilità che sia proprio il soggetto $i$ è
+
+$$
+\frac{h_0(t_i)\exp(x_i^\top\beta)}{\sum_{j \in R_i} h_0(t_i)\exp(x_j^\top\beta)}
+= \frac{\exp(x_i^\top\beta)}{\sum_{j \in R_i}\exp(x_j^\top\beta)} .
+$$
+
+Il rischio di base si semplifica. Il prodotto sugli eventi è la *verosimiglianza parziale* di Cox: conta solo l'**ordine** dei tempi. Per l'inferenza su $\beta$ si comporta come una verosimiglianza ordinaria. Con una sola covariata binaria e senza ex aequo, il suo test score è il log-rank test. I tempi coincidenti richiedono un'approssimazione (quella di Efron è predefinita in R).
+
+**Non collassabilità.** Come per gli odds ratio, aggiungere una covariata prognostica forte cambia l'HR del trattamento anche senza confondimento, quindi HR aggiustati e non aggiustati non sono direttamente confrontabili.
+:::
+
+## 6. I rischi sono davvero proporzionali?
+
+L'assunzione può non valere: un trattamento può aiutare all'inizio e poi perdere effetto. `cox.zph()` verifica se ogni coefficiente cambia nel tempo, usando i *residui di Schoenfeld*.
+
+```{r}
+#| label: zph-ok
+cox.zph(m_cox)
+```
+
+Qui non c'è forte evidenza contro la proporzionalità. In un altro studio sul tumore polmonare, `veteran`, la storia è diversa. `karno` è un punteggio funzionale da 0 a 100 (100 = sta bene):
+
+```{r}
+#| label: fig-zph
+#| fig-cap: "Effetto stimato del punteggio di Karnofsky nel tempo nei dati veteran. All'inizio è chiaramente negativo (protettivo), poi si riduce fino a circa zero dopo alcuni mesi."
+m_vet <- coxph(Surv(time, status) ~ trt + karno, data = veteran)
+z <- cox.zph(m_vet)
+z
+plot(z["karno"], xlab = "Giorni", ylab = "Effetto di karno (log HR)")
+abline(h = 0, lty = 2)
+```
+
+Le condizioni iniziali contano molto nei primi mesi e poco in seguito. Un unico HR sarebbe una media nel tempo che non descrive bene nessun momento. Che fare:
+
+- **stratificare** per la variabile che crea problemi, `strata(x)`: ogni strato ha il suo rischio di base, ma si perde il suo HR;
+- lasciare che l'effetto **cambi nel tempo** (`tt()` o intervalli di tempo con `survSplit()`);
+- riportare una misura che non richiede l'assunzione, come la differenza di sopravvivenza a un tempo fissato.
+
+Come per ogni diagnostica, guarda il grafico e non solo il p-value: con molti eventi diventano significativi scostamenti irrilevanti, con pochi eventi non lo diventano quelli seri.
+
+::: {.callout-warning .pitfall}
+## Errori comuni
+
+1. **Eliminare i soggetti censurati** o usare la regressione logistica su "morto sì/no" quando i tempi di osservazione sono diversi.
+2. **Immortal time bias.** Confrontare dall'arruolamento "chi ha ricevuto un trapianto" con "chi non l'ha ricevuto": per riceverlo bisogna sopravvivere fino a quel momento. I gruppi vanno definiti al tempo 0, oppure il trattamento va inserito come dipendente dal tempo.
+3. **Censura informativa.** Se i pazienti escono perché stanno peggiorando, tutti questi metodi sono distorti.
+4. **Eventi competitivi.** La morte per altra causa impedisce la recidiva; trattarla come censura fa sovrastimare con 1 − KM il rischio di recidiva. Usa l'incidenza cumulativa.
+5. **Contare i pazienti invece degli eventi.** La precisione dipende dal numero di *eventi*.
+:::
+
+## 7. Verifica la comprensione
+
+::: {.callout-note collapse="true" icon="false"}
+## D1. Un paziente si trasferisce all'estero dopo 8 mesi, in buona salute. Come lo codifichi?
+
+`time = 8`, evento = 0 (censurato). Conta come a rischio per i primi 8 mesi.
+:::
+
+::: {.callout-note collapse="true" icon="false"}
+## D2. HR = 1.02 per anno di età. Qual è l'HR per una differenza di 20 anni?
+
+$1.02^{20} \approx 1.49$. Gli hazard ratio si moltiplicano, non si sommano.
+:::
+
+::: {.callout-note collapse="true" icon="false"}
+## D3. Due curve di Kaplan–Meier si incrociano nettamente a metà. Che cosa implica per un modello di Cox con il gruppo come covariata?
+
+I rischi non sono proporzionali (con rischi proporzionali le curve non possono incrociarsi). Un unico HR sarebbe fuorviante, e il log-rank test può avere poca potenza.
+:::
+
+## 8. Esercizi
+
+::: {.exercise}
+[★]{.stars} **Esercizio 1 — a mano.** Tempi 2, 4+, 6, 6+, 8 (il `+` indica censura). Calcola $\hat S(6)$ a mano, poi verifica con `survfit()`. (A parità di tempo, i censurati sono ancora a rischio.)
+
+::: {.callout-tip collapse="true"}
+## Soluzione
+
+A 2: 5 a rischio, $4/5$. A 6: 3 a rischio (6, 6+, 8), $2/3$. Quindi $\hat S(6) = 0.8 \times 0.667 = 0.533$.
+```r
+summary(survfit(Surv(c(2, 4, 6, 6, 8), c(1, 0, 1, 0, 1)) ~ 1))
+```
+:::
+:::
+
+::: {.exercise}
+[★★]{.stars} **Esercizio 2 — uno studio randomizzato.** In `colon`, tieni i decessi (`etype == 2`). Confronta i tre bracci `rx` (osservazione, levamisolo, levamisolo + 5-FU) con Kaplan–Meier, log-rank e Cox, e verifica la proporzionalità. Perché qui la lettura causale è più credibile che in `lung`?
+
+::: {.callout-tip collapse="true"}
+## Soluzione
+
+```r
+deaths <- subset(colon, etype == 2)
+plot(survfit(Surv(time, status) ~ rx, data = deaths), col = 1:3, lwd = 2)
+survdiff(Surv(time, status) ~ rx, data = deaths)
+m_colon <- coxph(Surv(time, status) ~ rx, data = deaths)
+summary(m_colon)$conf.int
+cox.zph(m_colon)
+```
+Il levamisolo da solo non fa nulla (HR circa 0.97); la combinazione riduce il tasso di morte di circa il 31% (HR 0.69). Il p-value del log-rank è 0.003, e la proporzionalità non è smentita. I pazienti sono stati **randomizzati** ai bracci, quindi i gruppi sono confrontabili; in `lung` il sesso non è assegnato e il confronto è descrittivo.
+:::
+:::
+
+::: {.exercise}
+[★★★]{.stars} **Esercizio 3 — una verosimiglianza con censura.** Scrivi la log-verosimiglianza di una **Weibull** per i dati `lung` con censura, usando `dweibull()` per i decessi e `pweibull(lower.tail = FALSE)` per i censurati. Massimizzala con `optim()` e confronta con `survreg()`.
+
+::: {.callout-tip collapse="true"}
+## Soluzione
+
+```r
+nll_w <- function(par) {
+  a <- exp(par[1]); s <- exp(par[2])
+  -sum(ifelse(lung2$died == 1,
+              dweibull(lung2$time, a, s, log = TRUE),
+              pweibull(lung2$time, a, s, lower.tail = FALSE, log.p = TRUE)))
+}
+fit_w <- optim(c(0, log(300)), nll_w)
+exp(fit_w$par)
+sr <- survreg(Surv(time, died) ~ 1, data = lung2, dist = "weibull")
+c(shape = 1 / sr$scale, scale = exp(unname(coef(sr))))
+```
+Forma circa 1.32 e scala circa 418 giorni, in entrambi i casi. Una forma maggiore di 1 indica un rischio che cresce nel tempo. Nota che `survreg()` riporta `1/forma` con il nome di *scale*.
+:::
+:::
+
+## Riepilogo
+
+| Funzione / idea | A che cosa serve |
+|---|---|
+| `Surv(time, event)` | Esito con censura a destra |
+| `survfit(Surv(...) ~ g)` | Curve di Kaplan–Meier, mediane |
+| `survdiff()` | Log-rank test |
+| `coxph()` | Hazard ratio con rischio di base non specificato |
+| `cox.zph()` | Verifica dei rischi proporzionali |
+
+- Un tempo censurato è **informazione parziale**: usala, non cancellarla mai.
+- Riporta gli hazard ratio **insieme** alla sopravvivenza assoluta.
+
+::: {.callout-note collapse="true" icon="false"}
+## Per saperne di più
+
+- Therneau & Grambsch, *Modeling Survival Data: Extending the Cox Model*, Springer, 2000
+- Therneau, *A Package for Survival Analysis in R* (vignette), <https://cran.r-project.org/package=survival>
+- Collett, *Modelling Survival Data in Medical Research*, Chapman & Hall/CRC
+:::

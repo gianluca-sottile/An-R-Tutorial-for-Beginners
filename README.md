@@ -10,8 +10,8 @@
 
 🌐 **Website:** <https://gianluca-sottile.github.io/An-R-Tutorial-for-Beginners/>
 
-- **67 lessons** in four levels: R foundations → describe & explore → uncertainty & inference → models & learning (+ optional deep learning and a capstone project)
-- **340+ exercises** with hints and solutions, **130+ of them runnable in the browser** (webR) — nothing to install
+- **73 lessons** in four levels: R foundations → describe & explore → uncertainty & inference → models & learning (+ optional deep learning and a capstone project)
+- **360+ exercises** with hints and solutions, **130+ of them runnable in the browser** (webR) — nothing to install
 - Intuition first: every statistical idea starts from a concrete problem, a plot or a simulation; formulas live in collapsible "Going deeper" boxes
 - Modern, reproducible R: native pipe, tidyverse, **tidymodels**, Quarto, project-based workflows
 - Can support a university module of up to **9 ECTS / 72 hours**
@@ -58,7 +58,7 @@ Repository layout:
 ```
 _quarto.yml           site configuration, navigation
 index.qmd, setup.qmd, learning-path.qmd, glossary.qmd, about.qmd
-lessons/              67 lessons, one folder per module
+lessons/              73 lessons, one folder per module
 assets/               theme (SCSS) and custom CSS
 _common.R             options and ggplot theme shared by all lessons
 data/                 datasets used in lessons (see data/README.md)

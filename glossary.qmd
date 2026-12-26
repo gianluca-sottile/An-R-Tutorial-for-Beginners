@@ -20,11 +20,17 @@ Use your browser's search (Ctrl/Cmd + F) or the site search to find a term. Each
 
 **Categorical variable** — A variable whose values are categories (nominal: no order, e.g. species; ordinal: ordered, e.g. low/medium/high). In R, usually a factor. → [Lesson 6](lessons/01-foundations/06-factors.qmd)
 
+**Causal effect** — The difference between what happens to a unit with the treatment and what would have happened without it. Only one of the two is ever observed. → [Lesson 37b](lessons/08-inference/37b-study-design.qmd)
+
+**Censoring** — Knowing only that an event time is longer than the observed one, because observation ended before the event. → [Lesson 43e](lessons/09-regression/43e-survival.qmd)
+
 **Central Limit Theorem (CLT)** — For large samples, the sampling distribution of a mean is approximately normal, whatever the shape of the population. → [Lesson 30](lessons/07-probability/30-sampling-distributions.qmd)
 
 **Chi-square test** — A test comparing observed counts in a table with the counts expected under a hypothesis (e.g. independence of two categorical variables). → [Lesson 35](lessons/08-inference/35-proportions-chisq.qmd)
 
 **Cluster analysis** — Grouping observations so that those in the same group are similar, without a known outcome to predict. → [Lesson 55](lessons/12-clustering/55-clustering-intro.qmd)
+
+**Collider** — A variable caused by two others. Adjusting for it, or selecting on it, creates an association between them that was not there. → [Lesson 37b](lessons/08-inference/37b-study-design.qmd)
 
 **Confidence interval (CI)** — A range of plausible values for a parameter, produced by a procedure that captures the true value in a stated proportion (e.g. 95%) of repeated samples. → [Lesson 32](lessons/08-inference/32-confidence-intervals.qmd)
 
@@ -48,25 +54,37 @@ Use your browser's search (Ctrl/Cmd + F) or the site search to find a term. Each
 
 **Factor** — R's data type for categorical variables, with a fixed set of levels. → [Lesson 6](lessons/01-foundations/06-factors.qmd)
 
+**Generalised additive model (GAM)** — A GLM in which slopes are replaced by smooth functions of the predictors, estimated with a penalty on wiggliness. → [Lesson 43c](lessons/09-regression/43c-splines-gam.qmd)
+
 **Generalised linear model (GLM)** — A model that links the mean of the outcome to a linear combination of predictors through a link function, allowing binary (logistic) or count (Poisson) outcomes. → [Lesson 41](lessons/09-regression/41-logistic-regression.qmd)
+
+**Hazard ratio** — The ratio of the event rates of two groups at any moment, among those who have not yet had the event. → [Lesson 43e](lessons/09-regression/43e-survival.qmd)
 
 **Interaction** — When the effect of one predictor depends on the value of another. → [Lesson 39](lessons/09-regression/39-multiple-regression.qmd)
 
 **Interquartile range (IQR)** — The distance between the first and third quartiles; the spread of the middle 50% of the data. → [Lesson 22](lessons/05-descriptive/22-summary-statistics.qmd)
 
+**Kaplan–Meier estimator** — A step curve estimating the proportion still event-free over time, using censored observations correctly. → [Lesson 43e](lessons/09-regression/43e-survival.qmd)
+
 **Law of Large Numbers** — As the number of repetitions grows, the average of the results gets closer to the expected value. → [Lesson 28](lessons/07-probability/28-randomness-simulation.qmd)
 
 **Leakage (data leakage)** — Using information from the test data while building a model (e.g. scaling before splitting), which makes performance look better than it really is. → [Lesson 44](lessons/10-ml/44-ml-workflow.qmd)
+
+**Likelihood** — How probable the observed data are, seen as a function of the parameters of a model. The maximum likelihood estimate is the value at its peak. → [Lesson 40b](lessons/09-regression/40b-likelihood.qmd)
 
 **Loadings** — In PCA and factor analysis, the weights linking original variables to components or factors. → [Lesson 50](lessons/11-dimred/50-pca.qmd)
 
 **Logistic regression** — A GLM for a binary outcome that models the log-odds of the event as a linear function of the predictors. → [Lesson 41](lessons/09-regression/41-logistic-regression.qmd)
 
-## M–P
+## M–Q
 
 **Mean / median** — The arithmetic average / the middle value of the sorted data. The median is robust to outliers; the mean is not. → [Lesson 22](lessons/05-descriptive/22-summary-statistics.qmd)
 
+**Mediator** — A variable through which a cause produces its effect. Adjusting for it removes part of the effect. → [Lesson 37b](lessons/08-inference/37b-study-design.qmd)
+
 **Missing data mechanisms (MCAR, MAR, MNAR)** — Whether missingness is completely random, depends on observed variables, or depends on the missing value itself; this determines which methods give unbiased results. → [Lesson 20](lessons/04-io/20-missing-data.qmd)
+
+**Mixed model** — A regression with both fixed effects, common to everybody, and random effects, which vary from group to group. Used for clustered or repeated data. → [Lesson 43d](lessons/09-regression/43d-mixed-models.qmd)
 
 **Multiple testing** — Running many tests increases the chance of at least one false positive; adjustments (Bonferroni, Holm, BH) control this. → [Lesson 33](lessons/08-inference/33-hypothesis-testing.qmd)
 
@@ -77,6 +95,8 @@ Use your browser's search (Ctrl/Cmd + F) or the site search to find a term. Each
 **Odds ratio** — The ratio of the odds of an event in two groups; the natural effect measure of logistic regression. → [Lesson 41](lessons/09-regression/41-logistic-regression.qmd)
 
 **Overfitting** — When a model learns the noise of the training data and predicts new data poorly. → [Lesson 40](lessons/09-regression/40-model-selection.qmd)
+
+**Pseudoreplication** — Treating repeated measurements of the same unit as if they were independent units. It makes standard errors too small. → [Lesson 43d](lessons/09-regression/43d-mixed-models.qmd)
 
 **p-value** — Assuming the null hypothesis is true, the probability of obtaining a result at least as extreme as the one observed. It is *not* the probability that the null hypothesis is true. → [Lesson 33](lessons/08-inference/33-hypothesis-testing.qmd)
 
@@ -90,7 +110,11 @@ Use your browser's search (Ctrl/Cmd + F) or the site search to find a term. Each
 
 **Probability distribution** — A description of the possible values of a random variable and how likely they are. → [Lesson 29](lessons/07-probability/29-distributions.qmd)
 
+**Quantile regression** — A model for a conditional quantile (e.g. the median or the 90th percentile) instead of the mean. → [Lesson 43b](lessons/09-regression/43b-quantile-regression.qmd)
+
 ## R–Z
+
+**Randomisation** — Assigning treatments by chance, so that the groups are comparable on average in everything, measured or not. → [Lesson 37b](lessons/08-inference/37b-study-design.qmd)
 
 **Random variable** — A numerical outcome of a random process. → [Lesson 28](lessons/07-probability/28-randomness-simulation.qmd)
 
@@ -107,6 +131,8 @@ Use your browser's search (Ctrl/Cmd + F) or the site search to find a term. Each
 **Sensitivity / specificity** — The proportion of actual positives correctly identified / of actual negatives correctly identified. → [Lesson 28](lessons/07-probability/28-randomness-simulation.qmd)
 
 **Silhouette** — For each observation, how much closer it is to its own cluster than to the nearest other cluster (from −1 to 1). → [Lesson 55](lessons/12-clustering/55-clustering-intro.qmd)
+
+**Spline** — A curve made of polynomial pieces joined smoothly at points called knots. → [Lesson 43c](lessons/09-regression/43c-splines-gam.qmd)
 
 **Standard deviation (SD)** — The typical distance of observations from their mean. → [Lesson 22](lessons/05-descriptive/22-summary-statistics.qmd)
 

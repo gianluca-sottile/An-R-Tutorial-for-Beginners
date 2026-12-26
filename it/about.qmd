@@ -45,10 +45,11 @@ Il calendario è indicativo; i docenti possono adattarlo.
 | 12 | 1–2 | R, editor e progetti; tipi di dati, vettori, fattori, liste; data frame e dplyr; join e ristrutturazione |
 | 6 | 3–4 | Funzioni, istruzioni condizionali, cicli e iterazione; importare/esportare dati; dati mancanti |
 | 8 | 5–6 | Tabelle di frequenza, statistiche di sintesi, descrizione di due variabili; ggplot2; correlazione |
-| 12 | 7–8 | Probabilità tramite simulazione; distribuzioni; distribuzioni campionarie; bootstrap; intervalli di confidenza; test d'ipotesi; test t, test χ², test non parametrici, ANOVA |
+| 12 | 7–8 | Probabilità tramite simulazione; distribuzioni; distribuzioni campionarie; bootstrap; intervalli di confidenza; test d'ipotesi; test t, test χ², test non parametrici, ANOVA; disegno dello studio |
 | 14 | 9–10 | Regressione lineare, logistica e di Poisson; selezione del modello; regressione penalizzata; il flusso di lavoro del machine learning con tidymodels; alberi, random forest, boosting, SVM |
 | 10 | 11–12 | PCA, analisi fattoriale, analisi delle corrispondenze, MDS, t-SNE/UMAP; k-means, clustering gerarchico, DBSCAN, clustering basato su modelli e spettrale |
 | 10 | Progetto finale | Progetto guidato dall'inizio alla fine e presentazioni |
+| *facoltative 8–10* | 9 (40b, 43b–43e) | Verosimiglianza; regressione quantilica; spline e GAM; modelli misti; analisi della sopravvivenza |
 | *facoltative 6–10* | 13 | Deep learning con keras3: reti dense, autoencoder, LSTM/GRU, CNN |
 
 ## Come è costruito il materiale

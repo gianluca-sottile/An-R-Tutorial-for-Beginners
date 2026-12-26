@@ -4,7 +4,7 @@ subtitle: "Come è organizzato il corso e che cosa studiare prima di che cosa"
 description: "I quattro livelli del corso, le dipendenze tra i moduli e l'elenco completo delle lezioni con i tempi di studio stimati."
 ---
 
-Il corso si sviluppa su **quattro livelli**. Ogni livello usa gli strumenti dei precedenti, e ogni lezione elenca in apertura i propri prerequisiti. Per seguire le lezioni servono circa **76 ore**, più circa 8 per il percorso facoltativo di deep learning e il tempo dedicato al progetto finale. Tra lezioni e studio individuale, il materiale può sostenere un modulo universitario fino a 9 CFU.
+Il corso si sviluppa su **quattro livelli**. Ogni livello usa gli strumenti dei precedenti, e ogni lezione elenca in apertura i propri prerequisiti. Per seguire le lezioni servono circa **85 ore**, più circa 8 per il percorso facoltativo di deep learning e il tempo dedicato al progetto finale. Tra lezioni e studio individuale, il materiale può sostenere un modulo universitario fino a 9 CFU: serve però una selezione, e le lezioni segnate come *(facoltativa)* sono le prime da lasciare fuori.
 
 ::: {.callout-note}
 La versione italiana copre tutto il corso tranne il percorso facoltativo di deep learning (lezioni 61–66), contrassegnato con "(EN)" e disponibile solo in inglese.
@@ -151,6 +151,7 @@ flowchart TB
 | 35 | [Proporzioni e test chi-quadrato](lessons/08-inference/35-proportions-chisq.qmd) | ~80&nbsp;min |
 | 36 | [Test non parametrici](lessons/08-inference/36-nonparametric-tests.qmd) | ~70&nbsp;min |
 | 37 | [Analisi della varianza (ANOVA)](lessons/08-inference/37-anova.qmd) | ~90&nbsp;min |
+| 37b | [Disegno dello studio e domande causali](lessons/08-inference/37b-study-design.qmd) | ~75&nbsp;min |
 
 ### 9. Modelli di regressione <small>(Livello 4)</small>
 
@@ -159,9 +160,14 @@ flowchart TB
 | 38 | [Regressione lineare semplice](lessons/09-regression/38-simple-regression.qmd) | ~90&nbsp;min |
 | 39 | [Regressione multipla](lessons/09-regression/39-multiple-regression.qmd) | ~100&nbsp;min |
 | 40 | [Selezione e validazione del modello](lessons/09-regression/40-model-selection.qmd) | ~90&nbsp;min |
+| 40b | [La verosimiglianza: come si stimano i modelli](lessons/09-regression/40b-likelihood.qmd) | ~100&nbsp;min |
 | 41 | [Regressione logistica](lessons/09-regression/41-logistic-regression.qmd) | ~120&nbsp;min |
 | 42 | [Regressione di Poisson](lessons/09-regression/42-poisson-regression.qmd) | ~100&nbsp;min |
 | 43 | [Regressione penalizzata: ridge, lasso ed elastic net](lessons/09-regression/43-penalized-regression.qmd) | ~120&nbsp;min |
+| 43b | [Regressione quantilica](lessons/09-regression/43b-quantile-regression.qmd) | ~90&nbsp;min |
+| 43c | [Spline e modelli additivi generalizzati](lessons/09-regression/43c-splines-gam.qmd) | ~85&nbsp;min |
+| 43d | [Modelli misti per dati raggruppati e ripetuti](lessons/09-regression/43d-mixed-models.qmd) | ~100&nbsp;min |
+| 43e | [Analisi della sopravvivenza](lessons/09-regression/43e-survival.qmd) | ~100&nbsp;min |
 
 ### 10. Apprendimento supervisionato <small>(Livello 4)</small>
 
@@ -181,8 +187,8 @@ flowchart TB
 | 50 | [Analisi delle componenti principali](lessons/11-dimred/50-pca.qmd) | ~90&nbsp;min |
 | 51 | [Analisi fattoriale](lessons/11-dimred/51-factor-analysis.qmd) | ~100&nbsp;min |
 | 52 | [Analisi delle corrispondenze](lessons/11-dimred/52-correspondence-analysis.qmd) | ~80&nbsp;min |
-| 53 | [Scaling multidimensionale](lessons/11-dimred/53-mds.qmd) | ~75&nbsp;min |
-| 54 | [t-SNE e UMAP](lessons/11-dimred/54-tsne-umap.qmd) | ~90&nbsp;min |
+| 53 | [Scaling multidimensionale](lessons/11-dimred/53-mds.qmd) *(facoltativa)* | ~75&nbsp;min |
+| 54 | [t-SNE e UMAP](lessons/11-dimred/54-tsne-umap.qmd) *(facoltativa)* | ~90&nbsp;min |
 
 ### 12. Clustering <small>(Livello 4)</small>
 
@@ -193,7 +199,7 @@ flowchart TB
 | 57 | [Clustering gerarchico](lessons/12-clustering/57-hierarchical.qmd) | ~80&nbsp;min |
 | 58 | [DBSCAN: clustering basato sulla densità](lessons/12-clustering/58-dbscan.qmd) | ~80&nbsp;min |
 | 59 | [Clustering basato su modelli: misture gaussiane](lessons/12-clustering/59-model-based.qmd) | ~90&nbsp;min |
-| 60 | [Clustering spettrale](lessons/12-clustering/60-spectral.qmd) | ~90&nbsp;min |
+| 60 | [Clustering spettrale](lessons/12-clustering/60-spectral.qmd) *(facoltativa)* | ~90&nbsp;min |
 
 ### 13. Deep learning <small>(Facoltativo)</small>
 

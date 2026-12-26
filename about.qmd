@@ -43,10 +43,11 @@ The schedule is indicative; instructors can adapt it.
 | 12 | 1–2 | R, editors and projects; data types, vectors, factors, lists; data frames and dplyr; joins and reshaping |
 | 6 | 3–4 | Functions, conditionals, loops and iteration; importing/exporting data; missing data |
 | 8 | 5–6 | Frequency tables, summary statistics, two-variable descriptions; ggplot2; correlation |
-| 12 | 7–8 | Probability by simulation; distributions; sampling distributions; bootstrap; confidence intervals; hypothesis tests; t-tests, χ² tests, non-parametric tests, ANOVA |
+| 12 | 7–8 | Probability by simulation; distributions; sampling distributions; bootstrap; confidence intervals; hypothesis tests; t-tests, χ² tests, non-parametric tests, ANOVA; study design |
 | 14 | 9–10 | Linear, logistic and Poisson regression; model selection; penalised regression; the ML workflow with tidymodels; trees, random forests, boosting, SVMs |
 | 10 | 11–12 | PCA, factor analysis, correspondence analysis, MDS, t-SNE/UMAP; k-means, hierarchical, DBSCAN, model-based and spectral clustering |
 | 10 | Capstone | Guided end-to-end project and presentations |
+| *optional 8–10* | 9 (40b, 43b–43e) | Likelihood; quantile regression; splines and GAMs; mixed models; survival analysis |
 | *optional 6–10* | 13 | Deep learning with keras3: dense networks, autoencoders, LSTM/GRU, CNNs |
 
 ## How the material is built

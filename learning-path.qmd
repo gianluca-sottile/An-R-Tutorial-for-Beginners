@@ -4,7 +4,7 @@ subtitle: "How the course is organised, and what to study before what"
 description: "The four levels of the course, the dependencies between modules and the full list of lessons with estimated study times."
 ---
 
-The course grows in **four levels**. Each level uses the tools of the previous ones, and each lesson lists its own prerequisites at the top. Working through the lessons takes roughly **76 hours**, plus about 8 for the optional deep-learning track and the time you give to the capstone. With classes and individual study, the material can support a university module of up to 9 ECTS.
+The course grows in **four levels**. Each level uses the tools of the previous ones, and each lesson lists its own prerequisites at the top. Working through the lessons takes roughly **85 hours**, plus about 8 for the optional deep-learning track and the time you give to the capstone. With classes and individual study, the material can support a university module of up to 9 ECTS: that takes a selection, and the lessons marked *(optional)* are the first to leave out.
 
 ## The map
 
@@ -148,6 +148,7 @@ flowchart TB
 | 35 | [Proportions and chi-square tests](lessons/08-inference/35-proportions-chisq.qmd) | ~80&nbsp;min |
 | 36 | [Non-parametric tests](lessons/08-inference/36-nonparametric-tests.qmd) | ~70&nbsp;min |
 | 37 | [Analysis of variance (ANOVA)](lessons/08-inference/37-anova.qmd) | ~90&nbsp;min |
+| 37b | [Study design and causal questions](lessons/08-inference/37b-study-design.qmd) | ~75&nbsp;min |
 
 ### 9. Regression models <small>(Level 4)</small>
 
@@ -156,9 +157,14 @@ flowchart TB
 | 38 | [Simple linear regression](lessons/09-regression/38-simple-regression.qmd) | ~90&nbsp;min |
 | 39 | [Multiple regression](lessons/09-regression/39-multiple-regression.qmd) | ~100&nbsp;min |
 | 40 | [Model selection and validation](lessons/09-regression/40-model-selection.qmd) | ~90&nbsp;min |
+| 40b | [Likelihood: how models are fitted](lessons/09-regression/40b-likelihood.qmd) | ~100&nbsp;min |
 | 41 | [Logistic regression](lessons/09-regression/41-logistic-regression.qmd) | ~120&nbsp;min |
 | 42 | [Poisson regression](lessons/09-regression/42-poisson-regression.qmd) | ~100&nbsp;min |
 | 43 | [Penalized regression: ridge, lasso and elastic net](lessons/09-regression/43-penalized-regression.qmd) | ~120&nbsp;min |
+| 43b | [Quantile regression](lessons/09-regression/43b-quantile-regression.qmd) | ~90&nbsp;min |
+| 43c | [Splines and generalized additive models](lessons/09-regression/43c-splines-gam.qmd) | ~85&nbsp;min |
+| 43d | [Mixed models for grouped and repeated data](lessons/09-regression/43d-mixed-models.qmd) | ~100&nbsp;min |
+| 43e | [Survival analysis](lessons/09-regression/43e-survival.qmd) | ~100&nbsp;min |
 
 ### 10. Supervised learning <small>(Level 4)</small>
 
@@ -178,8 +184,8 @@ flowchart TB
 | 50 | [Principal component analysis](lessons/11-dimred/50-pca.qmd) | ~90&nbsp;min |
 | 51 | [Factor analysis](lessons/11-dimred/51-factor-analysis.qmd) | ~100&nbsp;min |
 | 52 | [Correspondence analysis](lessons/11-dimred/52-correspondence-analysis.qmd) | ~80&nbsp;min |
-| 53 | [Multidimensional scaling](lessons/11-dimred/53-mds.qmd) | ~75&nbsp;min |
-| 54 | [t-SNE and UMAP](lessons/11-dimred/54-tsne-umap.qmd) | ~90&nbsp;min |
+| 53 | [Multidimensional scaling](lessons/11-dimred/53-mds.qmd) *(optional)* | ~75&nbsp;min |
+| 54 | [t-SNE and UMAP](lessons/11-dimred/54-tsne-umap.qmd) *(optional)* | ~90&nbsp;min |
 
 ### 12. Clustering <small>(Level 4)</small>
 
@@ -190,7 +196,7 @@ flowchart TB
 | 57 | [Hierarchical clustering](lessons/12-clustering/57-hierarchical.qmd) | ~80&nbsp;min |
 | 58 | [DBSCAN: density-based clustering](lessons/12-clustering/58-dbscan.qmd) | ~80&nbsp;min |
 | 59 | [Model-based clustering: Gaussian mixtures](lessons/12-clustering/59-model-based.qmd) | ~90&nbsp;min |
-| 60 | [Spectral clustering](lessons/12-clustering/60-spectral.qmd) | ~90&nbsp;min |
+| 60 | [Spectral clustering](lessons/12-clustering/60-spectral.qmd) *(optional)* | ~90&nbsp;min |
 
 ### 13. Deep learning <small>(Optional)</small>
 

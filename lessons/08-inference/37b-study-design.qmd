@@ -1,0 +1,384 @@
+---
+title: "Study design and causal questions"
+subtitle: "Why randomise, what to adjust for — and what not to"
+description: "See by simulation why a helpful treatment can look harmful, what randomisation buys, how confounders, mediators and colliders differ, and how to read a causal diagram before choosing what goes in a model."
+---
+
+{{< include ../../_extensions/r-wasm/live/_knitr.qmd >}}
+
+::: {.lesson-meta}
+[Level 3 · Inference]{.level-3} [⏱ ~75 min]{} [Prerequisites: [Hypothesis testing](33-hypothesis-testing.qmd), [Correlation](../06-visualization/27-correlation.qmd)]{}
+:::
+
+::: {.callout-note .objectives}
+## Learning objectives
+
+By the end of this lesson you will be able to:
+
+- say what a **causal effect** is and why it can never be observed on a single person;
+- explain what **randomisation** guarantees, and what it does not;
+- tell a **confounder** from a **mediator** and a **collider**;
+- use a simple **causal diagram** to decide what to adjust for;
+- recognise blocking, and the difference between random *sampling* and random *assignment*.
+:::
+
+```{r}
+#| label: setup
+#| include: false
+source(here::here("_common.R"))
+```
+
+```{r}
+#| label: packages
+library(ggplot2)
+```
+
+## 1. Why does the design matter more than the test?
+
+A hospital compares patients who received a new drug with patients who did not. The treated patients did **worse**, the p-value is tiny, the sample is large. Should the drug be withdrawn?
+
+Let us build that hospital, so that we know the truth. Severity is a standardised score; higher means sicker. The drug **improves** the recovery score by exactly 3 points for everybody.
+
+```{r}
+#| label: hospital
+set.seed(1)
+n <- 5000
+severity <- rnorm(n)
+# doctors give the drug mostly to the sickest patients
+drug <- rbinom(n, size = 1, prob = plogis(1.5 * severity))
+recovery <- 50 - 5 * severity + 3 * drug + rnorm(n, sd = 5)
+
+obs_test <- t.test(recovery[drug == 1], recovery[drug == 0])
+obs_diff <- unname(obs_test$estimate[1] - obs_test$estimate[2])
+obs_diff
+obs_test$p.value
+```
+
+The treated patients score `r round(abs(obs_diff), 1)` points **lower**, with overwhelming statistical evidence, although the drug helps every single one of them. Nothing is wrong with the t-test: it correctly reports that the two groups differ. It cannot know that they already differed *before* the treatment. **A bigger sample does not help**: it only gives a more precise wrong answer.
+
+## 2. What is a causal effect?
+
+For each patient, imagine two outcomes: the recovery *with* the drug and the recovery *without* it. The **causal effect** for that patient is the difference. We only ever see one of the two: the other is a **counterfactual**.
+
+Since individual effects cannot be observed, we aim for an average: the **average treatment effect** (ATE), the mean difference if everybody were treated versus if nobody were. The question becomes: *when does the difference between two observed groups estimate the ATE?* Answer: when the groups are **comparable**, i.e. when the untreated show what would have happened to the treated without the treatment.
+
+::: {.callout-note .deeper collapse="true"}
+## Going deeper: potential outcomes
+
+Write $Y_i(1)$ and $Y_i(0)$ for the two potential outcomes and $A_i$ for the treatment received. The ATE is $E[Y(1) - Y(0)]$. The observed difference decomposes as
+
+$$
+E[Y \mid A=1] - E[Y \mid A=0] =
+\underbrace{E[Y(1) - Y(0) \mid A=1]}_{\text{effect on the treated}} +
+\underbrace{E[Y(0) \mid A=1] - E[Y(0) \mid A=0]}_{\text{selection bias}} .
+$$
+
+Identification needs three assumptions: **consistency** (the observed outcome equals the potential outcome of the treatment received, with no interference between units), **exchangeability** ($Y(0), Y(1)$ independent of $A$, possibly given covariates $X$) and **positivity** ($0 < P(A=1 \mid X) < 1$). Randomisation gives exchangeability and positivity by design; in observational studies exchangeability given $X$ is an assumption that the data cannot verify.
+:::
+
+## 3. What randomisation buys
+
+Now the same patients enter an experiment: a coin decides who gets the drug.
+
+```{r}
+#| label: randomised
+set.seed(2)
+drug_rct <- rbinom(n, size = 1, prob = 0.5)
+recovery_rct <- 50 - 5 * severity + 3 * drug_rct + rnorm(n, sd = 5)
+rct_test <- t.test(recovery_rct[drug_rct == 1], recovery_rct[drug_rct == 0])
+rct_diff <- unname(rct_test$estimate[1] - rct_test$estimate[2])
+rct_diff
+rct_test$conf.int
+```
+
+```{r}
+#| label: fig-balance
+#| fig-cap: "Severity before treatment. Left: doctors choose, and the treated are sicker. Right: a coin decides, and the two groups look alike."
+designs <- c("Doctors choose", "Randomised")
+groups <- c("no drug", "drug")
+balance <- data.frame(
+  severity = rep(severity, 2),
+  group = factor(c(drug, drug_rct), levels = 0:1, labels = groups),
+  design = factor(rep(designs, each = n), levels = designs)
+)
+ggplot(balance, aes(severity, fill = group)) +
+  geom_density(alpha = 0.5) +
+  facet_wrap(~ design) +
+  labs(x = "Severity before treatment", y = "Density", fill = NULL)
+```
+
+The estimate, `r round(rct_diff, 2)`, is close to the true value of 3. The same t-test that was misleading before is now trustworthy, because the **design** changed.
+
+- Randomisation balances **all** pre-treatment variables on average, including those nobody measured or thought of.
+- "On average" matters: in a small trial, chance imbalances remain. They are part of the uncertainty that the confidence interval already describes.
+- It does **not** protect against what happens later: drop-out, patients who do not take the drug, outcomes judged by someone who knows the treatment.
+
+::: {.callout-important}
+## Random sampling and random assignment are different things
+
+**Random sampling** decides *who enters the study*: it lets you generalise to the population. **Random assignment** decides *who gets which treatment*: it lets you speak of causes. A clinical trial on volunteers has the second without the first; a good opinion poll has the first without the second.
+:::
+
+### Blocking: remove the variation you know about
+
+If a variable is known to matter, do not leave it to chance: form **blocks** of similar units and randomise within each block. The paired design of the [t-test lesson](34-t-tests.qmd) is the smallest example, with blocks of size 2. We compare the precision of the two designs with 40 patients:
+
+```{r}
+#| label: blocking
+set.seed(3)
+one_trial <- function(blocked) {
+  sev <- sort(rnorm(40))               # neighbours have similar severity
+  a <- if (blocked) {
+    as.vector(replicate(20, sample(0:1)))   # one of each in every pair
+  } else {
+    sample(rep(0:1, 20))
+  }
+  y <- 50 - 5 * sev + 3 * a + rnorm(40, sd = 5)
+  mean(y[a == 1]) - mean(y[a == 0])
+}
+est <- cbind(complete = replicate(2000, one_trial(FALSE)),
+             blocked  = replicate(2000, one_trial(TRUE)))
+block_sd <- apply(est, 2, sd)
+colMeans(est)
+block_sd
+```
+
+Both designs are unbiased, but the standard error falls from `r round(block_sd[1], 2)` to `r round(block_sd[2], 2)`: about the same gain as having `r round(100 * ((block_sd[1] / block_sd[2])^2 - 1))`% more patients, for free. The analysis must respect the design (a paired test here, or a model with the block in it). *Block what you can, randomise what you cannot.*
+
+## 4. When you cannot randomise: three roles for a third variable
+
+Nobody can randomise smoking, poverty or earthquakes. With observational data we try to make groups comparable by **adjusting** for other variables. But for which ones? "All those I have" is the wrong answer. What matters is the **causal role** of the variable, which we draw with arrows from causes to effects (a *directed acyclic graph*, **DAG**).
+
+| Role of Z | Diagram | Adjust for Z? |
+|---|---|---|
+| **Confounder**: causes both X and Y | X ← Z → Y | **Yes**: otherwise X and Y are associated through Z |
+| **Mediator**: how X acts on Y | X → Z → Y | **No**, if you want the total effect: you would remove part of it |
+| **Collider**: caused by both X and Y | X → Z ← Y | **No**: adjusting *creates* an association that was not there |
+
+We now see each case at work. "Adjusting" here means adding the variable to `lm()`, which compares units with the same value of it (you will study this in [Multiple regression](../09-regression/39-multiple-regression.qmd)).
+
+### Confounder: adjust
+
+In the hospital, severity causes both the prescription and the recovery.
+
+```{r}
+#| label: confounder
+b_crude <- coef(lm(recovery ~ drug))["drug"]
+b_adj   <- coef(lm(recovery ~ drug + severity))["drug"]
+c(crude = unname(b_crude), adjusted = unname(b_adj), truth = 3)
+```
+
+Comparing patients of equal severity, the sign flips and we recover the truth. This worked because severity was the *only* confounder and it was measured without error. In real studies neither is guaranteed, and an unmeasured confounder leaves a bias that no output will reveal.
+
+### Mediator: do not adjust for the total effect
+
+A training programme (X) increases weekly practice (Z), and practice improves the score (Y). There is no other path: the total effect of the programme is $2 \times 3 = 6$ points.
+
+```{r}
+#| label: mediator
+set.seed(4)
+programme <- rbinom(n, 1, 0.5)
+practice <- 2 * programme + rnorm(n)
+score <- 3 * practice + rnorm(n)
+b_med <- c(total = unname(coef(lm(score ~ programme))["programme"]),
+           adjusted_for_practice =
+             unname(coef(lm(score ~ programme + practice))["programme"]))
+round(b_med, 2)
+```
+
+Adjusting for practice makes a very effective programme look useless: among people who practise equally, it has nothing left to add. The coefficient is not wrong, it answers another question.
+
+### Collider: adjusting creates an association
+
+Talent and looks are independent in this simulated population. People become famous if they have enough of the two *combined*.
+
+```{r}
+#| label: collider
+set.seed(5)
+talent <- rnorm(n)
+looks <- rnorm(n)
+famous <- talent + looks > 1.5
+r_all <- cor(talent, looks)
+r_fam <- cor(talent[famous], looks[famous])
+c(everybody = r_all, famous_only = r_fam)
+```
+
+```{r}
+#| label: fig-collider
+#| fig-cap: "Talent and looks are unrelated in the population, but strongly negatively related among the famous (orange): selecting on a common effect creates the association."
+ggplot(data.frame(talent, looks, famous)[1:1500, ],
+       aes(looks, talent, colour = famous)) +
+  geom_point(alpha = 0.5) +
+  scale_colour_manual(values = c("grey70", "#D55E00"),
+                      labels = c("not famous", "famous")) +
+  labs(x = "Looks", y = "Talent", colour = NULL)
+```
+
+Among the famous the correlation is `r round(r_fam, 2)`: if a star is not good-looking, they must be talented, or they would not be famous. Nothing causal is going on. This **collider bias** (or *selection bias*) appears whenever the sample is selected on something that both variables influence: hospital patients, published papers, people who answer a survey.
+
+::: {.callout-tip .read-output}
+## How to decide what to adjust for
+
+1. Write the causal question: effect of **what** on **what**?
+2. Draw the diagram *before* looking at the data, using subject knowledge.
+3. Adjust for the common causes; leave out whatever comes **after** the treatment.
+4. List the confounders you could not measure and say in which direction they might bias the result.
+
+No p-value, AIC or stepwise procedure can do this for you: the three simulations above produce associations that look the same to a computer.
+:::
+
+::: {.callout-note .deeper collapse="true"}
+## Going deeper: the backdoor criterion
+
+A set $Z$ is sufficient to identify the effect of $X$ on $Y$ if (i) no variable in $Z$ is a descendant of $X$ and (ii) $Z$ blocks every path between $X$ and $Y$ that starts with an arrow **into** $X$. A path is blocked by conditioning on a non-collider on it, or by *not* conditioning on a collider (nor on any of its descendants). When $Z$ satisfies the criterion,
+
+$$
+E[Y(x)] = E_Z\big\{ E[Y \mid X = x, Z] \big\} .
+$$
+
+Regression adjustment, matching and inverse-probability weighting are different estimators of this same quantity. They share the same identifying assumption: none of them repairs a missing confounder. The package **dagitty** finds the sufficient sets from a diagram.
+:::
+
+::: {.callout-warning .pitfall}
+## Common pitfalls
+
+1. **"The sample is huge, so the result is reliable."** Size reduces random error, not bias.
+2. **"We controlled for everything."** You controlled for what you measured. And controlling for a mediator or a collider makes things worse.
+3. **Interpreting every coefficient of a model causally.** The adjustment set is chosen for *one* effect; the other coefficients have no causal reading in general (the *Table 2 fallacy*).
+4. **Testing baseline balance after randomising.** Any difference is due to chance by construction: the test answers a question whose answer is known.
+5. **Analysing a paired or blocked experiment as if the units were independent.**
+:::
+
+## 5. Check your understanding
+
+::: {.callout-note collapse="true" icon="false"}
+## Q1. People who own a horse live longer. Name a plausible confounder.
+
+Wealth: it makes owning a horse possible and improves health in many ways. Horse ← wealth → longevity.
+:::
+
+::: {.callout-note collapse="true" icon="false"}
+## Q2. A study of a blood-pressure drug on strokes adjusts for blood pressure measured *after* six months of treatment. What is wrong?
+
+Later blood pressure is a **mediator**: it is how the drug works. Adjusting for it removes most of the effect being studied. Blood pressure *before* treatment would be a legitimate adjustment.
+:::
+
+::: {.callout-note collapse="true" icon="false"}
+## Q3. A volunteer trial finds that a drug works. Can we conclude that it works in the whole population?
+
+Randomisation supports the causal claim **for people like the volunteers** (*internal validity*). Extending it to everybody (*external validity*) needs a further argument, because the volunteers were not randomly sampled and the effect may differ in others.
+:::
+
+## 6. Exercises
+
+### Interactive (run in your browser)
+
+::: {.exercise}
+[★]{.stars} **Exercise 1 — a weaker confounder.** The code repeats the hospital with a preference for sicker patients set by `k`. Try `k = 0`, `0.5` and `3`. When is the crude difference close to the true effect of 3?
+
+```{webr}
+#| exercise: ex_37b_1
+set.seed(1)
+k <- ______
+severity <- rnorm(5000)
+drug <- rbinom(5000, 1, plogis(k * severity))
+recovery <- 50 - 5 * severity + 3 * drug + rnorm(5000, sd = 5)
+mean(recovery[drug == 1]) - mean(recovery[drug == 0])
+```
+
+::: {.hint exercise="ex_37b_1"}
+With `k = 0` the probability of treatment is `plogis(0)`, i.e. 0.5 for everybody.
+:::
+
+::: {.solution exercise="ex_37b_1"}
+```r
+set.seed(1)
+k <- 0
+severity <- rnorm(5000)
+drug <- rbinom(5000, 1, plogis(k * severity))
+recovery <- 50 - 5 * severity + 3 * drug + rnorm(5000, sd = 5)
+mean(recovery[drug == 1]) - mean(recovery[drug == 0])
+```
+Only with `k = 0`, which is randomisation. The stronger the link between severity and treatment, the larger the bias.
+:::
+:::
+
+::: {.exercise}
+[★★]{.stars} **Exercise 2 — a hospital collider.** Two diseases, A and B, are independent and each affects 10% of people. Anyone with at least one of them is admitted to hospital. Compute the proportion with B among those with and without A, first in the population and then in the hospital.
+
+```{webr}
+#| exercise: ex_37b_2
+set.seed(1)
+A <- rbinom(100000, 1, 0.1)
+B <- rbinom(100000, 1, 0.1)
+tapply(B, A, mean)
+hospital <- ______
+tapply(B[hospital], A[hospital], mean)
+```
+
+::: {.hint exercise="ex_37b_2"}
+"At least one" is the logical *or*: `A == 1 | B == 1`.
+:::
+
+::: {.solution exercise="ex_37b_2"}
+```r
+set.seed(1)
+A <- rbinom(100000, 1, 0.1)
+B <- rbinom(100000, 1, 0.1)
+tapply(B, A, mean)
+hospital <- A == 1 | B == 1
+tapply(B[hospital], A[hospital], mean)
+```
+In the population B affects about 10% in both groups. In the hospital, everyone without A must have B (100%), against about 10% of those with A: a perfect but artificial negative association, known as **Berkson's paradox**.
+:::
+:::
+
+### Practice on your own computer
+
+::: {.exercise}
+[★★]{.stars} **Exercise 3 — draw before you model.** You want the effect of **physical activity** on **depression** in adults. Classify each variable as confounder, mediator, collider or none: age; sleep quality measured after the activity; being in the care of a psychiatric clinic; a chronic illness that began years earlier.
+
+::: {.callout-tip collapse="true"}
+## Solution
+
+**Age**: confounder (it affects both). **Sleep after the activity**: plausibly a mediator. **Being in care**: a consequence of depression, and possibly also influenced by an active lifestyle, so a collider or a descendant of the outcome; never adjust or select on it. **Earlier chronic illness**: confounder. Different answers can be defended if you draw a different diagram: that is the point, the diagram makes the assumption visible and open to discussion.
+:::
+:::
+
+::: {.exercise}
+[★★★]{.stars} **Exercise 4 — an unmeasured confounder.** In the hospital of Section 1, suppose severity is recorded with error: `sev_obs <- severity + rnorm(n, sd = s)`. Compute the adjusted effect of the drug for `s = 0`, `0.5`, `1` and `2`. What do you learn?
+
+::: {.callout-tip collapse="true"}
+## Solution
+
+```r
+set.seed(6)
+sapply(c(0, 0.5, 1, 2), \(s) {
+  sev_obs <- severity + rnorm(n, sd = s)
+  coef(lm(recovery ~ drug + sev_obs))["drug"]
+})
+```
+The estimate moves from the true value towards the crude, wrong one as the error grows. Adjusting for a badly measured confounder removes only **part** of the confounding (*residual confounding*), and the output gives no warning.
+:::
+:::
+
+## Summary
+
+| Idea | In short |
+|---|---|
+| Causal effect | Difference between two potential outcomes, only one of which is seen |
+| Random assignment | Makes groups comparable on everything, measured or not |
+| Blocking | Randomise within groups of similar units: more precision |
+| Confounder X ← Z → Y | Adjust |
+| Mediator X → Z → Y | Do not adjust for the total effect |
+| Collider X → Z ← Y | Never adjust or select on it |
+
+- The **design** decides whether a difference can be read causally; the test only measures its precision.
+- Which variables to adjust for is a **subject-matter** decision, made before looking at the results.
+
+::: {.callout-note collapse="true" icon="false"}
+## Further reading
+
+- Hernán & Robins, *Causal Inference: What If*, <https://miguelhernan.org/whatifbook>
+- Cunningham, *Causal Inference: The Mixtape*, <https://mixtape.scunning.com>
+:::

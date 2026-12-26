@@ -128,6 +128,7 @@ website:
                 - lessons/08-inference/35-proportions-chisq.qmd
                 - lessons/08-inference/36-nonparametric-tests.qmd
                 - lessons/08-inference/37-anova.qmd
+                - lessons/08-inference/37b-study-design.qmd
         - section: "Level 4 · Models & learning"
           contents:
             - section: "9. Regression models"
@@ -135,9 +136,14 @@ website:
                 - lessons/09-regression/38-simple-regression.qmd
                 - lessons/09-regression/39-multiple-regression.qmd
                 - lessons/09-regression/40-model-selection.qmd
+                - lessons/09-regression/40b-likelihood.qmd
                 - lessons/09-regression/41-logistic-regression.qmd
                 - lessons/09-regression/42-poisson-regression.qmd
                 - lessons/09-regression/43-penalized-regression.qmd
+                - lessons/09-regression/43b-quantile-regression.qmd
+                - lessons/09-regression/43c-splines-gam.qmd
+                - lessons/09-regression/43d-mixed-models.qmd
+                - lessons/09-regression/43e-survival.qmd
             - section: "10. Supervised learning"
               contents:
                 - lessons/10-ml/44-ml-workflow.qmd
@@ -238,6 +244,7 @@ website:
                 - it/lessons/08-inference/35-proportions-chisq.qmd
                 - it/lessons/08-inference/36-nonparametric-tests.qmd
                 - it/lessons/08-inference/37-anova.qmd
+                - it/lessons/08-inference/37b-study-design.qmd
   
         - section: "Livello 4 · Modelli e apprendimento"
           contents:
@@ -246,9 +253,14 @@ website:
                 - it/lessons/09-regression/38-simple-regression.qmd
                 - it/lessons/09-regression/39-multiple-regression.qmd
                 - it/lessons/09-regression/40-model-selection.qmd
+                - it/lessons/09-regression/40b-likelihood.qmd
                 - it/lessons/09-regression/41-logistic-regression.qmd
                 - it/lessons/09-regression/42-poisson-regression.qmd
                 - it/lessons/09-regression/43-penalized-regression.qmd
+                - it/lessons/09-regression/43b-quantile-regression.qmd
+                - it/lessons/09-regression/43c-splines-gam.qmd
+                - it/lessons/09-regression/43d-mixed-models.qmd
+                - it/lessons/09-regression/43e-survival.qmd
             - section: "10. Apprendimento supervisionato"
               contents:
                 - it/lessons/10-ml/44-ml-workflow.qmd

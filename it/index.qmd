@@ -1,7 +1,7 @@
 ---
 title: "From Data to Models with R"
 pagetitle: "From Data to Models with R — Un corso introduttivo di statistica e machine learning"
-description: "Un corso libero e gratuito che ti accompagna dalla prima riga di codice R fino alla modellazione statistica e al machine learning — con oltre 340 esercizi, molti dei quali eseguibili direttamente nel browser."
+description: "Un corso libero e gratuito che ti accompagna dalla prima riga di codice R fino alla modellazione statistica e al machine learning — con oltre 360 esercizi, molti dei quali eseguibili direttamente nel browser."
 toc: false
 sidebar: false
 page-layout: article
@@ -41,8 +41,8 @@ title-block-banner: false
 </section>
 
 <div class="stats">
-  <div><strong>67</strong><span>lezioni</span></div>
-  <div><strong>340+</strong><span>esercizi con soluzioni</span></div>
+  <div><strong>73</strong><span>lezioni</span></div>
+  <div><strong>360+</strong><span>esercizi con soluzioni</span></div>
   <div><strong>130+</strong><span>eseguibili nel browser</span></div>
   <div><strong>4</strong><span>livelli, da principiante ad avanzato</span></div>
 </div>

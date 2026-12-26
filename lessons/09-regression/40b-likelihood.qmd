@@ -1,0 +1,427 @@
+---
+title: "Likelihood: how models are fitted"
+subtitle: "One idea behind lm(), glm(), AIC and almost every model that follows"
+description: "Build a likelihood by hand, maximise it with optimize() and optim(), get standard errors from its curvature, compare Wald and likelihood-ratio intervals, and see that least squares and logistic regression are special cases."
+---
+
+::: {.lesson-meta}
+[Level 4 · Models & learning]{.level-4} [⏱ ~100 min]{} [Prerequisites: [Probability distributions](../07-probability/29-distributions.qmd), [Model selection](40-model-selection.qmd)]{}
+:::
+
+::: {.callout-note .objectives}
+## Learning objectives
+
+By the end of this lesson you will be able to:
+
+- say what a **likelihood** is, and why it is not a probability distribution for the parameter;
+- find a **maximum likelihood estimate** (MLE) on paper, with `optimize()` and with `optim()`;
+- obtain **standard errors** from the curvature of the log-likelihood;
+- build and compare **Wald** and **likelihood-ratio** confidence intervals;
+- recognise `lm()` and `glm()` as maximum likelihood.
+:::
+
+```{r}
+#| label: setup
+#| include: false
+source(here::here("_common.R"))
+```
+
+```{r}
+#| label: packages
+library(ggplot2)
+```
+
+## 1. Why do we need another principle?
+
+Least squares works when the noise is symmetric with constant spread. But what is the "sum of squares" for a yes/no outcome, a count, or a waiting time that is always positive and skewed? We need a rule that works for **any** probability model. That rule is: *choose the parameter values under which the data we observed would have been most probable.*
+
+## 2. A likelihood you can compute by hand
+
+Of 10 patients, 7 respond to a treatment. Assume independent patients with the same unknown response probability $p$. If $p$ were 0.5, how probable would 7 successes be? And if it were 0.7?
+
+```{r}
+#| label: two-values
+dbinom(7, size = 10, prob = c(0.5, 0.7))
+```
+
+The data are `r round(dbinom(7, 10, 0.7) / dbinom(7, 10, 0.5), 1)` times more probable under 0.7. Do this for every $p$ between 0 and 1 and you have the **likelihood function**.
+
+```{r}
+#| label: fig-binom-lik
+#| fig-cap: "Likelihood of the response probability p after 7 successes in 10 patients. The dashed line marks the maximum, at 7/10."
+p_grid <- seq(0, 1, length.out = 400)
+ggplot(data.frame(p = p_grid, lik = dbinom(7, 10, p_grid)), aes(p, lik)) +
+  geom_line(linewidth = 1) +
+  geom_vline(xintercept = 0.7, linetype = "dashed") +
+  labs(x = "p", y = "Likelihood")
+```
+
+::: {.callout-tip .read-output}
+## How to read this curve
+
+- **Horizontal axis**: possible values of the *parameter*. The data are fixed.
+- **Peak**: the maximum likelihood estimate, $\hat p = 0.7$. It is the sample proportion, as you would hope.
+- **Width**: values around 0.5 or 0.85 are not much worse than 0.7. With 10 patients the data cannot tell them apart. A narrow peak means precise information.
+- **Not** a probability distribution for $p$: the area under the curve is not 1, and its height is not "the probability that $p$ equals...". It ranks parameter values by how well they explain the data.
+:::
+
+## 3. Why everybody uses the logarithm
+
+For independent observations the likelihood is a **product** of many small numbers, and computers run out of digits:
+
+```{r}
+#| label: underflow
+set.seed(1)
+z <- rnorm(2000)
+prod(dnorm(z))              # underflow
+sum(dnorm(z, log = TRUE))
+```
+
+The logarithm turns the product into a **sum**. Because it is increasing, the maximum stays in the same place. From now on we work with the **log-likelihood**
+
+$$
+\ell(\theta) = \sum_{i=1}^n \log f(y_i; \theta) .
+$$
+
+In R every density function has the argument `log = TRUE`: use it instead of `log(dnorm(...))`, which underflows in the tails.
+
+## 4. One parameter: the exponential
+
+`aircondit` in the **boot** package (shipped with R) lists 12 intervals, in hours, between failures of the air-conditioning of an aircraft. A simple model for waiting times is the exponential, with a single parameter, the failure rate $\lambda$.
+
+```{r}
+#| label: exp-fit
+hours <- boot::aircondit$hours
+loglik_exp <- function(rate) sum(dexp(hours, rate, log = TRUE))
+
+fit_exp <- optimize(loglik_exp, interval = c(1e-4, 0.1), maximum = TRUE,
+                    tol = 1e-8)
+c(numerical = fit_exp$maximum, formula = 1 / mean(hours))
+```
+
+`optimize()` searches one dimension. The answer agrees with the formula $\hat\lambda = 1/\bar y$ that calculus gives. The mean time between failures is estimated as $1/\hat\lambda$ = `r round(mean(hours))` hours.
+
+::: {.callout-note .deeper collapse="true"}
+## Going deeper: score, information and the asymptotic result
+
+The **score** is $U(\theta) = \ell'(\theta)$; the MLE solves $U(\hat\theta) = 0$. For the exponential $\ell(\lambda) = n\log\lambda - \lambda\sum y_i$, so $U(\lambda) = n/\lambda - \sum y_i$ and $\hat\lambda = 1/\bar y$.
+
+The **observed information** is $J(\hat\theta) = -\ell''(\hat\theta)$, the curvature at the peak; its expected value $I(\theta)$ is the Fisher information. Under regularity conditions (the support does not depend on $\theta$, $\theta$ is identifiable and interior to the parameter space, the model is correct),
+
+$$
+\hat\theta \;\overset{a}{\sim}\; N\big(\theta,\; I(\theta)^{-1}\big),
+\qquad
+2\{\ell(\hat\theta) - \ell(\theta)\} \;\xrightarrow{d}\; \chi^2_{1} .
+$$
+
+(Here $N$ is written with its *variance*.) In several dimensions $J$ is minus the Hessian matrix and the standard errors are the square roots of the diagonal of $J^{-1}$. If the model is wrong, $\hat\theta$ converges to the value closest to the truth in the Kullback–Leibler sense, and the variance takes the *sandwich* form $I^{-1} V I^{-1}$, the idea behind robust standard errors.
+:::
+
+## 5. Uncertainty from the shape of the curve
+
+### Curvature gives the standard error
+
+A sharply curved peak means that moving away from $\hat\theta$ quickly makes the data improbable: precise estimate, small standard error. Formally $\text{SE} = 1/\sqrt{-\ell''(\hat\theta)}$. A numerical derivative is enough:
+
+```{r}
+#| label: exp-se
+rate_hat <- 1 / mean(hours)
+h <- rate_hat / 1000
+second_deriv <- (loglik_exp(rate_hat + h) - 2 * loglik_exp(rate_hat) +
+                   loglik_exp(rate_hat - h)) / h^2
+se_rate <- 1 / sqrt(-second_deriv)
+c(numerical = se_rate, theory = rate_hat / sqrt(length(hours)))
+```
+
+### Two ways to an interval
+
+- **Wald interval**: $\hat\theta \pm 1.96\,\text{SE}$. It pretends that the log-likelihood is a parabola.
+- **Likelihood-ratio interval**: all the values whose log-likelihood is less than $\tfrac12\chi^2_{1,\,0.95} =$ `r round(qchisq(0.95, 1) / 2, 2)` below the maximum. It follows the actual shape.
+
+```{r}
+#| label: exp-ci
+cut_off <- loglik_exp(rate_hat) - qchisq(0.95, df = 1) / 2
+gap <- function(rate) loglik_exp(rate) - cut_off
+ci_lr <- c(uniroot(gap, c(1e-4, rate_hat))$root,
+           uniroot(gap, c(rate_hat, 0.1))$root)
+ci_wald <- rate_hat + c(-1, 1) * 1.96 * se_rate
+ci_both <- rbind(wald = ci_wald, likelihood_ratio = ci_lr)
+colnames(ci_both) <- c("lower", "upper")
+ci_both
+```
+
+```{r}
+#| label: fig-exp-loglik
+#| fig-cap: "Log-likelihood of the failure rate (black) and the parabola used by the Wald interval (blue). The dashed line is 1.92 below the maximum: where it cuts each curve gives the two intervals."
+rate <- seq(0.002, 0.02, length.out = 300)
+curves <- rbind(
+  data.frame(rate, ll = sapply(rate, loglik_exp), curve = "log-likelihood"),
+  data.frame(rate, ll = loglik_exp(rate_hat) -
+               (rate - rate_hat)^2 / (2 * se_rate^2),
+             curve = "parabola (Wald)")
+)
+ggplot(curves, aes(rate, ll, colour = curve)) +
+  geom_line(linewidth = 1) +
+  geom_hline(yintercept = cut_off, linetype = "dashed") +
+  scale_colour_manual(values = c("black", "#0072B2")) +
+  coord_cartesian(ylim = c(cut_off - 3, NA)) +
+  labs(x = "Failure rate (per hour)", y = "Log-likelihood", colour = NULL)
+```
+
+The log-likelihood is skewed, so the likelihood-ratio interval reaches further to the right. A second advantage: it does not depend on how you write the parameter. The interval for the mean time $1/\lambda$ is simply the interval for $\lambda$ turned upside down; for the Wald interval this is not true (Exercise 2). With large samples the log-likelihood approaches a parabola and the two intervals agree.
+
+## 6. Two parameters: `optim()`
+
+Ozone concentrations are positive and right-skewed: a **gamma** distribution is a natural candidate, with a shape and a rate. No formula exists for the MLE of the shape, so we maximise numerically.
+
+```{r}
+#| label: gamma-fit
+ozone <- airquality$Ozone[!is.na(airquality$Ozone)]
+
+# minus the log-likelihood: optim() minimises
+nll_gamma <- function(par) {
+  -sum(dgamma(ozone, shape = exp(par[1]), rate = exp(par[2]), log = TRUE))
+}
+# starting values from the method of moments
+start <- log(c(mean(ozone)^2, mean(ozone)) / var(ozone))
+fit_g <- optim(start, nll_gamma, method = "BFGS", hessian = TRUE)
+
+fit_g$convergence
+est <- exp(fit_g$par)
+names(est) <- c("shape", "rate")
+est
+```
+
+Three habits in this code are worth copying:
+
+- **Work on the log scale** for parameters that must be positive: `optim()` can then try any number without producing an invalid model.
+- **Start from a reasonable guess**, not from arbitrary numbers.
+- **Check `convergence`**: 0 means success. For difficult models, also try several starting points, because an optimiser can stop at a local maximum.
+
+The Hessian of *minus* the log-likelihood is the observed information; its inverse is the estimated covariance matrix. The intervals are computed on the log scale and then transformed back:
+
+```{r}
+#| label: gamma-se
+se_log <- sqrt(diag(solve(fit_g$hessian)))
+ci_g <- exp(cbind(lower = fit_g$par - 1.96 * se_log,
+                  upper = fit_g$par + 1.96 * se_log))
+cbind(estimate = est, ci_g)
+```
+
+```{r}
+#| label: fig-gamma
+#| fig-cap: "Ozone data with the fitted gamma (orange) and normal (blue) densities. The normal puts probability on negative concentrations."
+mu_n <- mean(ozone)
+sd_n <- sqrt(mean((ozone - mu_n)^2))
+ggplot(data.frame(ozone), aes(ozone)) +
+  geom_histogram(aes(y = after_stat(density)), bins = 25, fill = "grey80",
+                 colour = "white") +
+  stat_function(fun = dgamma, args = as.list(est), colour = "#D55E00",
+                linewidth = 1) +
+  stat_function(fun = dnorm, args = list(mu_n, sd_n), colour = "#0072B2",
+                linewidth = 1, xlim = c(-30, 170)) +
+  coord_cartesian(xlim = c(-30, 170)) +
+  labs(x = "Ozone (ppb)", y = "Density")
+```
+
+```{r}
+#| label: gamma-aic
+aic_g <- 2 * fit_g$value + 2 * 2
+aic_n <- -2 * sum(dnorm(ozone, mu_n, sd_n, log = TRUE)) + 2 * 2
+c(gamma = aic_g, normal = aic_n)
+```
+
+Both models have 2 parameters, so the [AIC](40-model-selection.qmd) simply compares their maximised log-likelihoods: the gamma wins by `r round(aic_n - aic_g)` units. Now you know what the "L" in the AIC formula is.
+
+## 7. You have been using it all along
+
+### Least squares = normal likelihood
+
+```{r}
+#| label: lm-ml
+nll_lm <- function(par) {
+  -sum(dnorm(mtcars$mpg, mean = par[1] + par[2] * mtcars$wt,
+             sd = exp(par[3]), log = TRUE))
+}
+fit_ml <- optim(c(mean(mtcars$mpg), 0, log(sd(mtcars$mpg))), nll_lm,
+                method = "BFGS")
+m_lm <- lm(mpg ~ wt, data = mtcars)
+rbind(optim = fit_ml$par[1:2], lm = coef(m_lm))
+c(ML = exp(fit_ml$par[3]), lm = sigma(m_lm))     # the residual SD differs
+```
+
+The coefficients agree. With normal errors, the log-likelihood contains $-\sum(y_i - \beta_0 - \beta_1 x_i)^2$, so maximising one is minimising the other. The residual standard deviation differs slightly: ML divides the RSS by $n$, `lm()` by $n - 2$. **ML variances are biased downwards in small samples**, a point that returns with [mixed models](43d-mixed-models.qmd).
+
+### Logistic regression
+
+Replace the normal density with the Bernoulli, and the mean with a probability kept between 0 and 1 by `plogis()`:
+
+```{r}
+#| label: logit-ml
+nll_logit <- function(b) {
+  p <- plogis(b[1] + b[2] * mtcars$wt)
+  -sum(dbinom(mtcars$am, size = 1, prob = p, log = TRUE))
+}
+fit_logit <- optim(c(0, 0), nll_logit, method = "BFGS", hessian = TRUE)
+m_glm <- glm(am ~ wt, family = binomial, data = mtcars)
+rbind(optim = fit_logit$par, glm = coef(m_glm))
+rbind(optim = sqrt(diag(solve(fit_logit$hessian))),
+      glm = sqrt(diag(vcov(m_glm))))
+```
+
+Five lines reproduce `glm()`, estimates and standard errors. The [next lesson](41-logistic-regression.qmd) teaches you to interpret this model; now you know what happens inside.
+
+## 8. Comparing nested models: the likelihood-ratio test
+
+An exponential is a gamma with shape 1. Do the ozone data need the extra parameter? Twice the difference between the maximised log-likelihoods is compared with a $\chi^2$ with as many degrees of freedom as extra parameters:
+
+```{r}
+#| label: lrt
+ll_gamma <- -fit_g$value
+ll_exp <- sum(dexp(ozone, 1 / mean(ozone), log = TRUE))
+lr <- 2 * (ll_gamma - ll_exp)
+c(LR = lr, p = pchisq(lr, df = 1, lower.tail = FALSE))
+```
+
+The exponential is clearly inadequate. This is the test behind `anova(m1, m2, test = "Chisq")` for GLMs.
+
+### Does the $\chi^2$ approximation hold? Check it
+
+"For large $n$" is a vague promise. We simulate exponential samples, where the simple model is true, and count how often each 95% interval for the rate contains the truth:
+
+```{r}
+#| label: coverage
+set.seed(7)
+coverage <- sapply(c(5, 12, 50), \(n) {
+  covered <- replicate(5000, {
+    y <- rexp(n, rate = 1)
+    r <- 1 / mean(y)
+    wald <- abs(r - 1) < 1.96 * r / sqrt(n)
+    lr <- 2 * (n * log(r) - n - (0 - sum(y)))
+    c(wald = wald, lik_ratio = lr < qchisq(0.95, 1))
+  })
+  rowMeans(covered)
+})
+colnames(coverage) <- paste("n =", c(5, 12, 50))
+round(coverage, 3)
+```
+
+Both are close to the nominal 95% even with small samples, because the exponential is a well-behaved model. (The Wald interval here errs mostly on one side, being symmetric around a skewed estimate.) The habit matters more than this result: **when $n$ is small or the model unusual, simulate.**
+
+::: {.callout-warning .pitfall}
+## Common pitfalls
+
+1. **Reading the likelihood as the probability of the parameter.** For that you need a prior distribution and [Bayes' theorem](../07-probability/28-randomness-simulation.qmd).
+2. **Comparing log-likelihoods computed on different data**, or on `y` and `log(y)`. They are not comparable without a correction (Exercise 4).
+3. **Trusting the optimiser blindly.** Check `convergence`, try other starting points, and use a parametrisation without constraints.
+4. **Using the $\chi^2$ when the null value lies on the boundary**, e.g. testing whether a variance is 0: the usual p-value is then too large.
+5. **Thinking that ML protects against a wrong model.** It finds the best parameters *within* the family you chose.
+:::
+
+## 9. Check your understanding
+
+::: {.callout-note collapse="true" icon="false"}
+## Q1. Two studies estimate the same proportion, 0.70: 7 out of 10 and 700 out of 1000. How do the likelihood curves differ?
+
+Same peak, very different width: the second is about 10 times narrower, since the standard error falls with $\sqrt{n}$ and the sample is 100 times larger.
+:::
+
+::: {.callout-note collapse="true" icon="false"}
+## Q2. Two nested models have log-likelihoods −120.4 (3 parameters) and −117.9 (5 parameters). What is the LR statistic, and what do you compare it with?
+
+$2 \times 2.5 = 5$, compared with a $\chi^2_2$, whose 95% quantile is 5.99: no convincing evidence for the larger model (p ≈ 0.08).
+:::
+
+::: {.callout-note collapse="true" icon="false"}
+## Q3. A positive log-likelihood: is it an error?
+
+Not necessarily. For continuous data the likelihood is a product of **densities**, which can exceed 1. Only differences between log-likelihoods on the same data have a meaning.
+:::
+
+## 10. Exercises
+
+::: {.exercise}
+[★]{.stars} **Exercise 1 — Poisson by hand.** Write the log-likelihood of a Poisson for `InsectSprays$count[InsectSprays$spray == "C"]`, maximise it with `optimize()`, and compare with the mean.
+
+::: {.callout-tip collapse="true"}
+## Solution
+
+```r
+y <- InsectSprays$count[InsectSprays$spray == "C"]
+ll <- function(mu) sum(dpois(y, mu, log = TRUE))
+optimize(ll, c(0.01, 20), maximum = TRUE)$maximum
+mean(y)
+```
+Both are about 2.08: the MLE of a Poisson mean is the sample mean.
+:::
+:::
+
+::: {.exercise}
+[★★]{.stars} **Exercise 2 — intervals and reparametrisation.** For `aircondit`, compute the 95% Wald interval for the *mean* $\mu = 1/\lambda$ directly ($\text{SE} = \hat\mu/\sqrt n$), and compare it with the reciprocal of the Wald interval for $\lambda$. Do the same with the likelihood-ratio interval.
+
+::: {.callout-tip collapse="true"}
+## Solution
+
+```r
+mu_hat <- mean(hours)
+mu_hat + c(-1, 1) * 1.96 * mu_hat / sqrt(length(hours))
+rev(1 / ci_wald)
+rev(1 / ci_lr)
+```
+The first two disagree a lot (about 47 to 169 against 69 to 249 hours): the Wald interval depends on the scale on which you compute it. The likelihood-ratio interval for the mean *is* the reciprocal of the one for the rate, about 64 to 202 hours.
+:::
+:::
+
+::: {.exercise}
+[★★]{.stars} **Exercise 3 — debug.** This code stops with an error or returns nonsense. Why? Fix it in two ways.
+
+```r
+nll <- function(par) -sum(log(dgamma(ozone, par[1], par[2])))
+optim(c(50, 50), nll)
+```
+
+::: {.callout-tip collapse="true"}
+## Solution
+
+The starting values are absurd (a gamma with mean 1 for data around 40), so `dgamma()` returns 0 and `log(0)` is `-Inf`: the function cannot be evaluated at the initial point. Fixes: use `log = TRUE` *and* sensible starting values, or work with `exp(par)` so that no negative parameter can be proposed. Best of all, do both, as in Section 6.
+:::
+:::
+
+::: {.exercise}
+[★★★]{.stars} **Exercise 4 — a log-normal competitor.** Compare the gamma with a **log-normal** for the ozone data by AIC. Use `dlnorm()`. Then explain why `AIC(lm(log(ozone) ~ 1))` cannot be compared with the gamma's AIC.
+
+::: {.callout-tip collapse="true"}
+## Solution
+
+```r
+m <- mean(log(ozone))
+s <- sqrt(mean((log(ozone) - m)^2))
+aic_ln <- -2 * sum(dlnorm(ozone, m, s, log = TRUE)) + 4
+c(gamma = aic_g, lognormal = aic_ln)
+AIC(lm(log(ozone) ~ 1))
+AIC(lm(log(ozone) ~ 1)) + 2 * sum(log(ozone))   # = aic_ln
+```
+The gamma has the lower AIC (by about 6). The AIC of the model for `log(ozone)` refers to the density of *another variable*. Changing variable multiplies the density by $1/y$, so $2\sum\log y_i$ must be added before comparing.
+:::
+:::
+
+## Summary
+
+| Idea / function | What it does |
+|---|---|
+| `sum(d...(y, theta, log = TRUE))` | Log-likelihood of a model |
+| `optimize()` / `optim(hessian = TRUE)` | Maximise it, in one / several dimensions |
+| `sqrt(diag(solve(hessian)))` | Standard errors from the curvature |
+| Likelihood-ratio interval | Values within 1.92 of the maximum |
+| $2(\ell_1 - \ell_0)$ vs $\chi^2$ | Test for nested models |
+
+- The likelihood ranks parameter values by how probable they make the **observed** data.
+- The peak is the estimate; the curvature is the precision.
+- `lm()`, `glm()`, AIC and the tests of the next lessons are all applications of this one idea.
+
+::: {.callout-note collapse="true" icon="false"}
+## Further reading
+
+- Pawitan, *In All Likelihood: Statistical Modelling and Inference Using Likelihood*, Oxford University Press
+- Azzalini, *Statistical Inference Based on the Likelihood*, Chapman & Hall
+:::

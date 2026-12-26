@@ -1,0 +1,359 @@
+---
+title: "Modelli misti per dati raggruppati e ripetuti"
+subtitle: "Quando le osservazioni non sono indipendenti"
+description: "Riconosci misure raggruppate e ripetute, guarda che cosa va storto quando si ignorano, stima intercette e pendenze casuali con lme4, leggi le componenti di varianza e comprendi il partial pooling."
+---
+
+::: {.lesson-meta}
+[Livello 4 · Modelli e apprendimento]{.level-4} [⏱ ~100 min]{} [Prerequisiti: [Regressione multipla](39-multiple-regression.qmd), [Verosimiglianza](40b-likelihood.qmd), [Regressione di Poisson](42-poisson-regression.qmd)]{}
+:::
+
+::: {.callout-note .objectives}
+## Obiettivi di apprendimento
+
+Al termine di questa lezione sarai in grado di:
+
+- individuare l'**unità statistica** e riconoscere la **pseudoreplicazione**;
+- spiegare la differenza tra effetti **fissi** ed effetti **casuali**;
+- stimare modelli con intercetta e pendenza casuali con `lmer()`;
+- interpretare le **componenti di varianza** e la correlazione intraclasse;
+- spiegare il **partial pooling**, ed estendere l'idea a esiti binari con `glmer()`.
+:::
+
+```{r}
+#| label: setup
+#| include: false
+source(here::here("_common.R"))
+```
+
+```{r}
+#| label: packages
+library(lme4)
+library(ggplot2)
+```
+
+## 1. Quante osservazioni hai davvero?
+
+Dieci scuole partecipano a uno studio: cinque usano un metodo nuovo, cinque quello vecchio. In ogni scuola 20 alunni svolgono un test. La dimensione del campione è 200 o 10?
+
+Gli alunni della stessa scuola condividono insegnanti, quartiere e abitudini, quindi i loro punteggi si somigliano. Inoltre il *metodo* è stato assegnato alle **scuole**, non agli alunni. Simuliamo studi di questo tipo quando il metodo **non ha alcun effetto**, e contiamo i falsi allarmi al livello del 5%:
+
+```{r}
+#| label: pseudoreplication
+set.seed(8)
+one_study <- function() {
+  school <- rep(1:10, each = 20)
+  method <- rep(0:1, each = 100)
+  y <- rnorm(10)[school] + rnorm(200)     # effetto scuola + rumore alunno
+  school_mean <- tapply(y, school, mean)
+  c(alunni = summary(lm(y ~ method))$coefficients[2, 4],
+    scuole = t.test(school_mean[1:5], school_mean[6:10],
+                    var.equal = TRUE)$p.value)
+}
+false_alarms <- rowMeans(replicate(2000, one_study()) < 0.05)
+false_alarms
+```
+
+Trattare gli alunni come indipendenti dà un risultato "significativo" nel `r round(100 * false_alarms[1])`% degli studi, benché non ci sia nulla. Questo errore ha un nome, **pseudoreplicazione**, ed è uno dei più comuni nella ricerca pubblicata. Confrontare le medie delle scuole riporta al 5% promesso.
+
+Le medie sono una soluzione corretta ma grossolana: sprecano informazione quando i gruppi hanno dimensioni diverse, o quando il predittore varia *dentro* i gruppi. I **modelli misti** gestiscono tutto questo in un unico schema.
+
+## 2. Misure ripetute: lo studio sul sonno
+
+In `sleepstudy` (pacchetto **lme4**), 18 camionisti hanno dormito meno del normale; il tempo medio di reazione (ms) è stato misurato in ciascuno di 10 giorni. Sono 180 righe ma **18 persone**.
+
+```{r}
+#| label: fig-sleep
+#| fig-cap: "Tempo di reazione durante i giorni di restrizione del sonno, un pannello per camionista, con rette dei minimi quadrati separate. Sia il livello iniziale sia la pendenza cambiano da persona a persona."
+#| fig-height: 6
+ggplot(sleepstudy, aes(Days, Reaction)) +
+  geom_point(size = 1) +
+  geom_smooth(method = "lm", formula = y ~ x, se = FALSE, linewidth = 0.7) +
+  facet_wrap(~ Subject, ncol = 6) +
+  scale_x_continuous(breaks = c(0, 5)) +
+  labs(x = "Giorni", y = "Tempo di reazione (ms)")
+```
+
+Sono possibili tre strategie:
+
+1. **Pooling completo**: una sola retta per tutti, ignorando chi è chi. È l'errore della Sezione 1.
+2. **Nessun pooling**: una regressione separata per ogni camionista. 36 coefficienti, ognuno basato su 10 punti, e nulla sui camionisti *in generale*.
+3. **Partial pooling**: ogni camionista ha la sua retta, ma le rette provengono da una **popolazione comune**, di cui stimiamo media e dispersione. È il modello misto.
+
+## 3. Effetti fissi ed effetti casuali
+
+Per il giorno $j$ del camionista $i$:
+
+$$
+\text{Reaction}_{ij} = \underbrace{(\beta_0 + \beta_1\,\text{Days}_{ij})}_{\text{camionista medio}} + \underbrace{(b_{0i} + b_{1i}\,\text{Days}_{ij})}_{\text{scarto del camionista } i} + \varepsilon_{ij} .
+$$
+
+- $\beta_0, \beta_1$ sono **effetti fissi**: costanti ignote, come in ogni regressione.
+- $b_{0i}, b_{1i}$ sono **effetti casuali**: variano da un camionista all'altro, con media 0 e deviazioni standard da stimare. Assumiamo che siano normali.
+
+In `lmer()` la parte casuale va tra parentesi: `(che cosa varia | secondo quale gruppo)`.
+
+| Formula | Significato |
+|---|---|
+| `(1 | Subject)` | ogni soggetto ha il suo livello, stessa pendenza |
+| `(Days | Subject)` | ogni soggetto ha il suo livello **e** la sua pendenza, eventualmente correlati |
+| `(1 | school/class)` | classi dentro scuole (annidati) |
+
+```{r}
+#| label: fit-slopes
+m_int   <- lmer(Reaction ~ Days + (1 | Subject), data = sleepstudy)
+m_slope <- lmer(Reaction ~ Days + (Days | Subject), data = sleepstudy)
+summary(m_slope)
+```
+
+```{r}
+#| label: extract
+#| include: false
+vc <- as.data.frame(VarCorr(m_slope))
+sd_int <- vc$sdcor[1]; sd_day <- vc$sdcor[2]; sd_res <- vc$sdcor[4]
+b <- fixef(m_slope)
+se_of <- function(m) coef(summary(m))["Days", "Std. Error"]
+```
+
+::: {.callout-tip .read-output}
+## Come leggere questo output
+
+- **Fixed effects**: il camionista medio parte da `r round(b[1])` ms e rallenta di `r round(b[2], 1)` ms al giorno (ES `r round(se_of(m_slope), 1)`).
+- **Random effects**, colonna *Std.Dev.*: i camionisti differiscono per livello iniziale (DS `r round(sd_int)` ms) e per pendenza (DS `r round(sd_day, 1)` ms al giorno).
+- Assumendo la normalità circa il 95% dei camionisti ha una pendenza entro `r round(b[2], 1)` ± 2 × `r round(sd_day, 1)`, cioè da circa `r round(b[2] - 2 * sd_day)` a `r round(b[2] + 2 * sd_day)` ms al giorno: alcuni non ne risentono quasi, altri moltissimo. **È un risultato, non un disturbo.**
+- **Residual**: variazione da un giorno all'altro nella stessa persona (DS `r round(sd_res)` ms).
+- **Nessun p-value**: con pochi gruppi la distribuzione di riferimento di $t$ non è nota esattamente, e gli autori di lme4 hanno scelto di non stamparne uno. Il pacchetto **lmerTest** ne aggiunge di approssimati; un intervallo di confidenza è più utile.
+:::
+
+```{r}
+#| label: intervals
+#| message: false
+ci_slope <- confint(m_slope, oldNames = FALSE)
+round(ci_slope, 2)
+```
+
+Sono intervalli del rapporto di verosimiglianza (*profilo*), quelli che hai incontrato nella [lezione sulla verosimiglianza](40b-likelihood.qmd).
+
+## 4. Che cosa cambia se ignori la struttura?
+
+```{r}
+#| label: compare-se
+m_lm <- lm(Reaction ~ Days, data = sleepstudy)
+data.frame(
+  modello = c("lm (ignora i camionisti)", "intercetta casuale",
+              "pendenza casuale"),
+  pendenza = c(coef(m_lm)[2], fixef(m_int)[2], fixef(m_slope)[2]),
+  ES = c(se_of(m_lm), se_of(m_int), se_of(m_slope))
+)
+```
+
+La pendenza stimata è identica, perché ogni camionista è stato misurato negli stessi giorni. Gli **errori standard** no: `lm()` e il modello con sola intercetta casuale sono entrambi troppo ottimisti, perché nessuno dei due ammette che i camionisti *differiscano nella pendenza*. **La parte casuale deve includere la pendenza dei predittori che variano dentro i gruppi**, ogni volta che i dati permettono di stimarla.
+
+```{r}
+#| label: lrt-random
+anova(m_int, m_slope, refit = FALSE)
+```
+
+I dati sostengono con forza pendenze diverse. (L'ipotesi "varianza = 0" sta sul bordo dello spazio parametrico, quindi questo p-value è conservativo: quello vero è ancora più piccolo.)
+
+### Correlazione intraclasse
+
+Nel modello con intercetta casuale, la quota di varianza dovuta alle differenze tra gruppi è la **correlazione intraclasse**, che è anche la correlazione tra due misure dello stesso soggetto:
+
+```{r}
+#| label: icc
+v <- as.data.frame(VarCorr(m_int))$vcov
+icc <- v[1] / sum(v)
+icc
+```
+
+Qui il `r round(100 * icc)`% della variabilità non spiegata dai giorni è tra camionisti. Con un ICC pari a 0 potresti usare `lm()`; quando si avvicina a 1, misurare di nuovo la stessa persona non aggiunge quasi nulla.
+
+## 5. Partial pooling: prendere in prestito informazione
+
+`coef()` fornisce la retta prevista per ogni camionista. La confrontiamo con le regressioni separate:
+
+```{r}
+#| label: fig-shrinkage
+#| fig-cap: "Intercetta e pendenza di ogni camionista: regressioni separate (grigio) e modello misto (arancione). I segmenti mostrano come ogni stima viene attirata verso il camionista medio (croce nera), tanto più quanto più ne è lontana."
+separate <- coef(lme4::lmList(Reaction ~ Days | Subject, data = sleepstudy))
+partial  <- coef(m_slope)$Subject
+shrink <- data.frame(x0 = separate[, 1], y0 = separate[, 2],
+                     x1 = partial[, 1], y1 = partial[, 2])
+ggplot(shrink) +
+  geom_segment(aes(x0, y0, xend = x1, yend = y1), colour = "grey60") +
+  geom_point(aes(x0, y0), colour = "grey50") +
+  geom_point(aes(x1, y1), colour = "#D55E00") +
+  annotate("point", x = b[1], y = b[2], shape = 4, size = 4, stroke = 1.5) +
+  labs(x = "Intercetta (ms)", y = "Pendenza (ms al giorno)")
+```
+
+Stime estreme basate su 10 punti rumorosi sono probabilmente estreme in parte per caso. Il modello le **contrae** verso la media, in misura che dipende da quanto è rumoroso il gruppo e da quanto i gruppi differiscono davvero. È la stessa logica della [regressione ridge](43-penalized-regression.qmd), con la forza della penalità stimata dai dati. I gruppi con poche osservazioni prendono in prestito di più dagli altri.
+
+::: {.callout-note .deeper collapse="true"}
+## Per approfondire: verosimiglianza marginale, BLUP e REML
+
+In forma matriciale $y = X\beta + Zb + \varepsilon$, con $b \sim N(0, G)$ ed $\varepsilon \sim N(0, \sigma^2 I)$ (notazione con la covarianza). Integrando rispetto a $b$,
+
+$$
+y \sim N(X\beta,\; V), \qquad V = Z G Z^\top + \sigma^2 I .
+$$
+
+Un effetto casuale è quindi un modo di scrivere una matrice di covarianza con **correlazioni**. Dato $V$, $\hat\beta$ è lo stimatore dei minimi quadrati generalizzati, e il miglior predittore lineare non distorto è $\hat b = G Z^\top V^{-1}(y - X\hat\beta)$: una media a posteriori. Per un'intercetta casuale con $n_i$ osservazioni il fattore di contrazione è $\sigma_b^2 / (\sigma_b^2 + \sigma^2/n_i)$.
+
+Le stime ML delle varianze sono distorte verso il basso perché ignorano i gradi di libertà usati per $\beta$. **REML** massimizza la verosimiglianza di contrasti che non coinvolgono $\beta$; per un modello lineare semplice restituisce RSS/(n − p). Le verosimiglianze REML sono confrontabili solo tra modelli con gli **stessi effetti fissi**: per confrontare effetti fissi si ristima con ML (`anova()` lo fa automaticamente).
+:::
+
+## 6. Controllare il modello
+
+```{r}
+#| label: fig-diagnostics
+#| fig-cap: "Residui rispetto ai valori stimati, e Q-Q plot normale dei residui. Alcune osservazioni hanno code più pesanti di una normale."
+#| fig-width: 8
+#| fig-height: 4
+par(mfrow = c(1, 2))
+plot(fitted(m_slope), resid(m_slope), xlab = "Valori stimati",
+     ylab = "Residui")
+abline(h = 0, lty = 2)
+qqnorm(resid(m_slope), main = "", xlab = "Quantili normali",
+       ylab = "Residui")
+qqline(resid(m_slope))
+par(mfrow = c(1, 1))
+```
+
+Oltre ai controlli abituali, guarda due cose specifiche di questi modelli:
+
+- **`boundary (singular) fit`**: una varianza stimata pari a 0 o una correlazione di ±1. La parte casuale è troppo ricca per i dati; semplificala.
+- **Correlazione nel tempo**: giorni vicini possono somigliarsi più di giorni lontani anche nella stessa persona. Se i residui lo mostrano, `nlme::lme()` permette errori autoregressivi.
+
+## 7. Esiti binari e conteggi: `glmer()`
+
+`cbpp` riporta i nuovi casi di una malattia dei bovini (la pleuropolmonite contagiosa) in 15 mandrie durante quattro periodi. Gli animali della stessa mandria condividono l'esposizione, quindi aggiungiamo a una regressione logistica un'intercetta casuale per mandria:
+
+```{r}
+#| label: glmer
+m_cbpp <- glmer(cbind(incidence, size - incidence) ~ period + (1 | herd),
+                family = binomial, data = cbpp)
+est <- coef(summary(m_cbpp))
+round(cbind(OR = exp(est[, 1]),
+            inf = exp(est[, 1] - 1.96 * est[, 2]),
+            sup = exp(est[, 1] + 1.96 * est[, 2]))[-1, ], 2)
+VarCorr(m_cbpp)
+```
+
+::: {.callout-important}
+## Questi odds ratio sono condizionati alla mandria
+
+Nel periodo 2 l'odds di un nuovo caso è `r round(exp(est[2, 1]), 2)` volte quello del periodo 1 **per la stessa mandria**. In un modello misto lineare l'effetto condizionato e quello medio nella popolazione coincidono; con un legame logit **no**: l'odds ratio medio nella popolazione è più vicino a 1. Specifica quale riporti. Per la versione marginale usa le equazioni di stima generalizzate (GEE) o fai la media delle previsioni sulle mandrie.
+:::
+
+## 8. Fisso o casuale?
+
+| Chiediti | Fisso | Casuale |
+|---|---|---|
+| Interessano *proprio* questi livelli? | sì: farmaco A, B, C | no: sono un campione di pazienti, mandrie, scuole |
+| Un nuovo studio avrebbe gli stessi livelli? | sì | no |
+| Quanti livelli? | qualsiasi numero | almeno 5–6, meglio più di 10: non si stima una varianza da 3 valori |
+
+::: {.callout-warning .pitfall}
+## Errori comuni
+
+1. **Contare le righe invece delle unità.** Per un effetto che varia *tra* soggetti, l'$n$ rilevante è il numero di soggetti.
+2. **Dimenticare la pendenza casuale** di un predittore che varia dentro i soggetti.
+3. **Codici che si ripetono tra gruppi.** Se ogni scuola ha una "classe 1", scrivi `(1 | school/class)`; `(1 | class)` fonderebbe classi diverse.
+4. **Confrontare effetti fissi diversi con verosimiglianze REML.**
+5. **Credere che gli effetti casuali assorbano il confondimento.** Assumono che gli effetti di gruppo *non siano legati* ai predittori; se sono le scuole con alunni benestanti a scegliere il metodo nuovo, la distorsione resta.
+:::
+
+## 9. Verifica la comprensione
+
+::: {.callout-note collapse="true" icon="false"}
+## D1. Misuri la pressione 3 volte su ciascuno di 40 pazienti, 20 per trattamento. Scrivi la parte casuale del modello. Qual è la dimensione campionaria per l'effetto del trattamento?
+
+`(1 | patient)`; il trattamento varia tra pazienti, quindi contano 40 pazienti, non 120 misure. Ripetere la misura riduce solo il rumore interno al paziente.
+:::
+
+::: {.callout-note collapse="true" icon="false"}
+## D2. Che rapporto c'è tra un test t appaiato e un modello misto?
+
+Con due misure per soggetto e nessun valore mancante, il test t appaiato corrisponde a `lmer(y ~ condition + (1 | subject))`: stessa stima e stesso t (purché la varianza stimata tra soggetti sia positiva). Il modello misto funziona anche con valori mancanti, più di due occasioni e covariate.
+:::
+
+::: {.callout-note collapse="true" icon="false"}
+## D3. Arriva un nuovo camionista, senza misure. Che cosa prevede il modello per il giorno 5?
+
+La retta di popolazione, circa `r round(b[1] + 5 * b[2])` ms, con un'ampia incertezza che include le differenze tra camionisti. In R: `predict(m_slope, newdata, re.form = NA)`.
+:::
+
+## 10. Esercizi
+
+::: {.exercise}
+[★]{.stars} **Esercizio 1 — di nuovo dati appaiati.** Nei dati `sleep`, inclusi in R, 10 pazienti hanno ricevuto due farmaci. Stima `lmer(extra ~ group + (1 | ID), data = sleep)` e confronta il valore di t con un test t appaiato.
+
+::: {.callout-tip collapse="true"}
+## Soluzione
+
+```r
+coef(summary(lmer(extra ~ group + (1 | ID), data = sleep)))
+with(sleep, t.test(extra[group == 2], extra[group == 1], paired = TRUE))
+```
+Entrambi danno una differenza di 1.58 ore e t ≈ 4.06.
+:::
+:::
+
+::: {.exercise}
+[★★]{.stars} **Esercizio 2 — curve di crescita.** `nlme::Orthodont` contiene una distanza dentale (mm) per 27 bambini a 8, 10, 12 e 14 anni. Maschi e femmine crescono a velocità diverse? Stima `distance ~ age * Sex` con un'intercetta casuale per bambino e interpreta l'interazione.
+
+::: {.callout-tip collapse="true"}
+## Soluzione
+
+```r
+orth <- as.data.frame(nlme::Orthodont)
+m_orth <- lmer(distance ~ age * Sex + (1 | Subject), data = orth)
+coef(summary(m_orth))
+confint(m_orth, "age:SexFemale", quiet = TRUE)
+```
+I maschi crescono di circa 0.78 mm all'anno, le femmine di 0.30 mm all'anno in meno; l'intervallo per la differenza esclude 0. L'età varia dentro i bambini, quindi conviene provare una pendenza casuale: `(age | Subject)`. Qui la varianza della pendenza è piccola e la conclusione non cambia.
+:::
+:::
+
+::: {.exercise}
+[★★★]{.stars} **Esercizio 3 — il modello misto elimina i falsi allarmi?** Ripeti la simulazione della Sezione 1 (con 500 repliche) usando `lmer(y ~ method + (1 | school))`, rifiutando quando $|t|$ supera 1.96 e quando supera il quantile 0.975 di una t con 8 gradi di libertà.
+
+::: {.callout-tip collapse="true"}
+## Soluzione
+
+```r
+set.seed(9)
+t_val <- replicate(500, {
+  school <- rep(1:10, each = 20)
+  method <- rep(0:1, each = 100)
+  y <- rnorm(10)[school] + rnorm(200)
+  coef(summary(lmer(y ~ method + (1 | school))))[2, 3]
+})
+c(normal = mean(abs(t_val) > 1.96), t8 = mean(abs(t_val) > qt(0.975, 8)))
+```
+Molti meno che con `lm()`, ma la soglia normale rifiuta ancora troppo spesso (intorno all'8–9%): con 10 scuole i gradi di libertà sono 8, non infiniti. Il quantile della t riporta il tasso vicino al 5%. Ecco perché conta il numero di **gruppi** e perché lme4 è prudente sui p-value.
+:::
+:::
+
+## Riepilogo
+
+| Funzione / idea | A che cosa serve |
+|---|---|
+| `lmer(y ~ x + (1 | g))` | Ogni gruppo ha il suo livello |
+| `lmer(y ~ x + (x | g))` | Ogni gruppo ha il suo livello e la sua pendenza |
+| `glmer(..., family = )` | Lo stesso per esiti binari e conteggi; effetti condizionati |
+| `VarCorr()`, ICC | Quanto differiscono i gruppi |
+| `confint()` | Intervalli profilo, anche per le varianze |
+
+- Prima domanda per ogni dataset: **qual è l'unità indipendente?**
+- Gli effetti casuali descrivono una popolazione di gruppi, e ogni gruppo prende in prestito informazione dagli altri.
+
+::: {.callout-note collapse="true" icon="false"}
+## Per saperne di più
+
+- Bates, Mächler, Bolker & Walker (2015). Fitting linear mixed-effects models using lme4. *Journal of Statistical Software*, 67(1). <https://doi.org/10.18637/jss.v067.i01>
+- Gelman & Hill, *Data Analysis Using Regression and Multilevel/Hierarchical Models*, Cambridge University Press, 2007
+- Pinheiro & Bates, *Mixed-Effects Models in S and S-PLUS*, Springer, 2000
+:::

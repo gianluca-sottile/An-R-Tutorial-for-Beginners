@@ -1,0 +1,429 @@
+---
+title: "La verosimiglianza: come si stimano i modelli"
+subtitle: "Un'unica idea dietro lm(), glm(), AIC e quasi tutti i modelli che seguono"
+description: "Costruisci a mano una verosimiglianza, massimizzala con optimize() e optim(), ricava gli errori standard dalla sua curvatura, confronta gli intervalli di Wald e del rapporto di verosimiglianza, e scopri che minimi quadrati e regressione logistica sono casi particolari."
+---
+
+::: {.lesson-meta}
+[Livello 4 · Modelli e apprendimento]{.level-4} [⏱ ~100 min]{} [Prerequisiti: [Distribuzioni di probabilità](../07-probability/29-distributions.qmd), [Selezione del modello](40-model-selection.qmd)]{}
+:::
+
+::: {.callout-note .objectives}
+## Obiettivi di apprendimento
+
+Al termine di questa lezione sarai in grado di:
+
+- dire che cos'è una **verosimiglianza**, e perché non è una distribuzione di probabilità del parametro;
+- trovare una **stima di massima verosimiglianza** (SMV) con carta e penna, con `optimize()` e con `optim()`;
+- ottenere gli **errori standard** dalla curvatura della log-verosimiglianza;
+- costruire e confrontare gli intervalli di confidenza di **Wald** e del **rapporto di verosimiglianza**;
+- riconoscere `lm()` e `glm()` come massima verosimiglianza.
+:::
+
+```{r}
+#| label: setup
+#| include: false
+source(here::here("_common.R"))
+```
+
+```{r}
+#| label: packages
+library(ggplot2)
+```
+
+## 1. Perché ci serve un altro principio?
+
+I minimi quadrati funzionano quando il rumore è simmetrico e di dispersione costante. Ma qual è la "somma dei quadrati" per un esito sì/no, un conteggio o un tempo di attesa, sempre positivo e asimmetrico? Serve una regola valida per **qualsiasi** modello di probabilità. Eccola: *scegli i valori dei parametri sotto i quali i dati osservati sarebbero stati più probabili.*
+
+## 2. Una verosimiglianza che puoi calcolare a mano
+
+Su 10 pazienti, 7 rispondono a un trattamento. Assumiamo pazienti indipendenti con la stessa probabilità di risposta $p$, ignota. Se $p$ fosse 0.5, quanto sarebbero probabili 7 successi? E se fosse 0.7?
+
+```{r}
+#| label: two-values
+dbinom(7, size = 10, prob = c(0.5, 0.7))
+```
+
+I dati sono `r round(dbinom(7, 10, 0.7) / dbinom(7, 10, 0.5), 1)` volte più probabili con 0.7. Fallo per ogni $p$ tra 0 e 1 e avrai la **funzione di verosimiglianza**.
+
+```{r}
+#| label: fig-binom-lik
+#| fig-cap: "Verosimiglianza della probabilità di risposta p dopo 7 successi su 10 pazienti. La linea tratteggiata indica il massimo, in 7/10."
+p_grid <- seq(0, 1, length.out = 400)
+ggplot(data.frame(p = p_grid, lik = dbinom(7, 10, p_grid)), aes(p, lik)) +
+  geom_line(linewidth = 1) +
+  geom_vline(xintercept = 0.7, linetype = "dashed") +
+  labs(x = "p", y = "Verosimiglianza")
+```
+
+::: {.callout-tip .read-output}
+## Come leggere questa curva
+
+- **Asse orizzontale**: possibili valori del *parametro*. I dati sono fissi.
+- **Picco**: la stima di massima verosimiglianza, $\hat p = 0.7$. È la proporzione campionaria, come ci si augurava.
+- **Larghezza**: valori intorno a 0.5 o 0.85 non sono molto peggiori di 0.7. Con 10 pazienti i dati non riescono a distinguerli. Un picco stretto significa informazione precisa.
+- **Non** è una distribuzione di probabilità di $p$: l'area sotto la curva non è 1, e l'altezza non è "la probabilità che $p$ sia uguale a...". Ordina i valori del parametro secondo quanto bene spiegano i dati.
+:::
+
+## 3. Perché tutti usano il logaritmo
+
+Per osservazioni indipendenti la verosimiglianza è un **prodotto** di molti numeri piccoli, e il computer esaurisce le cifre:
+
+```{r}
+#| label: underflow
+set.seed(1)
+z <- rnorm(2000)
+prod(dnorm(z))              # underflow: sotto il minimo rappresentabile
+sum(dnorm(z, log = TRUE))
+```
+
+Il logaritmo trasforma il prodotto in una **somma**. Poiché è crescente, il massimo resta nello stesso punto. D'ora in poi lavoriamo con la **log-verosimiglianza**
+
+$$
+\ell(\theta) = \sum_{i=1}^n \log f(y_i; \theta) .
+$$
+
+In R ogni funzione di densità ha l'argomento `log = TRUE`: usalo al posto di `log(dnorm(...))`, che nelle code va in underflow.
+
+## 4. Un parametro: l'esponenziale
+
+`aircondit`, nel pacchetto **boot** (incluso in R), riporta 12 intervalli, in ore, tra un guasto e l'altro del condizionatore di un aereo. Un modello semplice per i tempi di attesa è l'esponenziale, con un solo parametro, il tasso di guasto $\lambda$.
+
+```{r}
+#| label: exp-fit
+hours <- boot::aircondit$hours
+loglik_exp <- function(rate) sum(dexp(hours, rate, log = TRUE))
+
+fit_exp <- optimize(loglik_exp, interval = c(1e-4, 0.1), maximum = TRUE,
+                    tol = 1e-8)
+c(numerical = fit_exp$maximum, formula = 1 / mean(hours))
+```
+
+`optimize()` cerca in una dimensione. La risposta coincide con la formula $\hat\lambda = 1/\bar y$ che si ricava con l'analisi. Il tempo medio tra guasti è stimato da $1/\hat\lambda$ = `r round(mean(hours))` ore.
+
+::: {.callout-note .deeper collapse="true"}
+## Per approfondire: score, informazione e risultato asintotico
+
+Lo **score** è $U(\theta) = \ell'(\theta)$; la SMV risolve $U(\hat\theta) = 0$. Per l'esponenziale $\ell(\lambda) = n\log\lambda - \lambda\sum y_i$, quindi $U(\lambda) = n/\lambda - \sum y_i$ e $\hat\lambda = 1/\bar y$.
+
+L'**informazione osservata** è $J(\hat\theta) = -\ell''(\hat\theta)$, la curvatura nel punto di massimo; il suo valore atteso $I(\theta)$ è l'informazione di Fisher. Sotto condizioni di regolarità (il supporto non dipende da $\theta$, $\theta$ è identificabile e interno allo spazio parametrico, il modello è corretto),
+
+$$
+\hat\theta \;\overset{a}{\sim}\; N\big(\theta,\; I(\theta)^{-1}\big),
+\qquad
+2\{\ell(\hat\theta) - \ell(\theta)\} \;\xrightarrow{d}\; \chi^2_{1} .
+$$
+
+(Qui $N$ è scritta con la *varianza*.) In più dimensioni $J$ è l'opposto della matrice hessiana e gli errori standard sono le radici quadrate della diagonale di $J^{-1}$. Se il modello è sbagliato, $\hat\theta$ converge al valore più vicino alla verità nel senso di Kullback–Leibler, e la varianza assume la forma *sandwich* $I^{-1} V I^{-1}$, l'idea alla base degli errori standard robusti.
+:::
+
+## 5. L'incertezza dalla forma della curva
+
+### La curvatura dà l'errore standard
+
+Un picco molto curvo significa che allontanandosi da $\hat\theta$ i dati diventano presto improbabili: stima precisa, errore standard piccolo. Formalmente $\text{SE} = 1/\sqrt{-\ell''(\hat\theta)}$. Basta una derivata numerica:
+
+```{r}
+#| label: exp-se
+rate_hat <- 1 / mean(hours)
+h <- rate_hat / 1000
+second_deriv <- (loglik_exp(rate_hat + h) - 2 * loglik_exp(rate_hat) +
+                   loglik_exp(rate_hat - h)) / h^2
+se_rate <- 1 / sqrt(-second_deriv)
+c(numerico = se_rate, teorico = rate_hat / sqrt(length(hours)))
+```
+
+### Due strade per un intervallo
+
+- **Intervallo di Wald**: $\hat\theta \pm 1.96\,\text{SE}$. Fa finta che la log-verosimiglianza sia una parabola.
+- **Intervallo del rapporto di verosimiglianza**: tutti i valori la cui log-verosimiglianza è inferiore al massimo per meno di $\tfrac12\chi^2_{1,\,0.95} =$ `r round(qchisq(0.95, 1) / 2, 2)`. Segue la forma effettiva.
+
+```{r}
+#| label: exp-ci
+cut_off <- loglik_exp(rate_hat) - qchisq(0.95, df = 1) / 2
+gap <- function(rate) loglik_exp(rate) - cut_off
+ci_lr <- c(uniroot(gap, c(1e-4, rate_hat))$root,
+           uniroot(gap, c(rate_hat, 0.1))$root)
+ci_wald <- rate_hat + c(-1, 1) * 1.96 * se_rate
+ci_both <- rbind(wald = ci_wald, likelihood_ratio = ci_lr)
+colnames(ci_both) <- c("inf", "sup")
+ci_both
+```
+
+```{r}
+#| label: fig-exp-loglik
+#| fig-cap: "Log-verosimiglianza del tasso di guasto (nero) e parabola usata dall'intervallo di Wald (blu). La linea tratteggiata sta 1.92 sotto il massimo: dove taglia ciascuna curva si leggono i due intervalli."
+rate <- seq(0.002, 0.02, length.out = 300)
+curves <- rbind(
+  data.frame(rate, ll = sapply(rate, loglik_exp),
+             curve = "log-verosimiglianza"),
+  data.frame(rate, ll = loglik_exp(rate_hat) -
+               (rate - rate_hat)^2 / (2 * se_rate^2),
+             curve = "parabola (Wald)")
+)
+ggplot(curves, aes(rate, ll, colour = curve)) +
+  geom_line(linewidth = 1) +
+  geom_hline(yintercept = cut_off, linetype = "dashed") +
+  scale_colour_manual(values = c("black", "#0072B2")) +
+  coord_cartesian(ylim = c(cut_off - 3, NA)) +
+  labs(x = "Tasso di guasto (per ora)", y = "Log-verosimiglianza",
+       colour = NULL)
+```
+
+La log-verosimiglianza è asimmetrica, quindi l'intervallo del rapporto di verosimiglianza si estende di più a destra. Un secondo vantaggio: non dipende da come scrivi il parametro. L'intervallo per il tempo medio $1/\lambda$ è semplicemente il reciproco di quello per $\lambda$; per l'intervallo di Wald non è vero (Esercizio 2). Con campioni grandi la log-verosimiglianza si avvicina a una parabola e i due intervalli coincidono.
+
+## 6. Due parametri: `optim()`
+
+Le concentrazioni di ozono sono positive e asimmetriche a destra: una distribuzione **gamma** è un candidato naturale, con un parametro di forma e un tasso. Per la SMV della forma non esiste una formula, quindi massimizziamo numericamente.
+
+```{r}
+#| label: gamma-fit
+ozone <- airquality$Ozone[!is.na(airquality$Ozone)]
+
+# log-verosimiglianza cambiata di segno: optim() minimizza
+nll_gamma <- function(par) {
+  -sum(dgamma(ozone, shape = exp(par[1]), rate = exp(par[2]), log = TRUE))
+}
+# valori iniziali con il metodo dei momenti
+start <- log(c(mean(ozone)^2, mean(ozone)) / var(ozone))
+fit_g <- optim(start, nll_gamma, method = "BFGS", hessian = TRUE)
+
+fit_g$convergence
+est <- exp(fit_g$par)
+names(est) <- c("shape", "rate")
+est
+```
+
+Tre abitudini in questo codice meritano di essere copiate:
+
+- **Lavora su scala logaritmica** per i parametri che devono essere positivi: così `optim()` può provare qualsiasi numero senza produrre un modello non valido.
+- **Parti da un valore ragionevole**, non da numeri a caso.
+- **Controlla `convergence`**: 0 significa successo. Per i modelli difficili prova anche più punti di partenza, perché un ottimizzatore può fermarsi in un massimo locale.
+
+L'hessiana della log-verosimiglianza *cambiata di segno* è l'informazione osservata; la sua inversa è la matrice di covarianza stimata. Gli intervalli si calcolano su scala logaritmica e poi si ritrasformano:
+
+```{r}
+#| label: gamma-se
+se_log <- sqrt(diag(solve(fit_g$hessian)))
+ci_g <- exp(cbind(lower = fit_g$par - 1.96 * se_log,
+                  upper = fit_g$par + 1.96 * se_log))
+cbind(estimate = est, ci_g)
+```
+
+```{r}
+#| label: fig-gamma
+#| fig-cap: "Dati sull'ozono con le densità gamma (arancione) e normale (blu) stimate. La normale assegna probabilità a concentrazioni negative."
+mu_n <- mean(ozone)
+sd_n <- sqrt(mean((ozone - mu_n)^2))
+ggplot(data.frame(ozone), aes(ozone)) +
+  geom_histogram(aes(y = after_stat(density)), bins = 25, fill = "grey80",
+                 colour = "white") +
+  stat_function(fun = dgamma, args = as.list(est), colour = "#D55E00",
+                linewidth = 1) +
+  stat_function(fun = dnorm, args = list(mu_n, sd_n), colour = "#0072B2",
+                linewidth = 1, xlim = c(-30, 170)) +
+  coord_cartesian(xlim = c(-30, 170)) +
+  labs(x = "Ozono (ppb)", y = "Densità")
+```
+
+```{r}
+#| label: gamma-aic
+aic_g <- 2 * fit_g$value + 2 * 2
+aic_n <- -2 * sum(dnorm(ozone, mu_n, sd_n, log = TRUE)) + 2 * 2
+c(gamma = aic_g, normale = aic_n)
+```
+
+Entrambi i modelli hanno 2 parametri, quindi l'[AIC](40-model-selection.qmd) confronta semplicemente le log-verosimiglianze massimizzate: la gamma vince di `r round(aic_n - aic_g)` unità. Ora sai che cos'è la "L" nella formula dell'AIC.
+
+## 7. L'hai sempre usata
+
+### Minimi quadrati = verosimiglianza normale
+
+```{r}
+#| label: lm-ml
+nll_lm <- function(par) {
+  -sum(dnorm(mtcars$mpg, mean = par[1] + par[2] * mtcars$wt,
+             sd = exp(par[3]), log = TRUE))
+}
+fit_ml <- optim(c(mean(mtcars$mpg), 0, log(sd(mtcars$mpg))), nll_lm,
+                method = "BFGS")
+m_lm <- lm(mpg ~ wt, data = mtcars)
+rbind(optim = fit_ml$par[1:2], lm = coef(m_lm))
+c(MV = exp(fit_ml$par[3]), lm = sigma(m_lm))     # la DS residua differisce
+```
+
+I coefficienti coincidono. Con errori normali la log-verosimiglianza contiene $-\sum(y_i - \beta_0 - \beta_1 x_i)^2$, quindi massimizzare l'una è minimizzare l'altra. La deviazione standard residua differisce di poco: la massima verosimiglianza divide la RSS per $n$, `lm()` per $n - 2$. **Le varianze di massima verosimiglianza sono distorte verso il basso nei campioni piccoli**, un punto che tornerà con i [modelli misti](43d-mixed-models.qmd).
+
+### Regressione logistica
+
+Sostituisci la densità normale con la Bernoulli, e la media con una probabilità tenuta tra 0 e 1 da `plogis()`:
+
+```{r}
+#| label: logit-ml
+nll_logit <- function(b) {
+  p <- plogis(b[1] + b[2] * mtcars$wt)
+  -sum(dbinom(mtcars$am, size = 1, prob = p, log = TRUE))
+}
+fit_logit <- optim(c(0, 0), nll_logit, method = "BFGS", hessian = TRUE)
+m_glm <- glm(am ~ wt, family = binomial, data = mtcars)
+rbind(optim = fit_logit$par, glm = coef(m_glm))
+rbind(optim = sqrt(diag(solve(fit_logit$hessian))),
+      glm = sqrt(diag(vcov(m_glm))))
+```
+
+Cinque righe riproducono `glm()`, stime ed errori standard. La [prossima lezione](41-logistic-regression.qmd) ti insegna a interpretare questo modello; ora sai che cosa succede dentro.
+
+## 8. Confrontare modelli annidati: il test del rapporto di verosimiglianza
+
+Un'esponenziale è una gamma con forma 1. I dati sull'ozono hanno bisogno del parametro in più? Il doppio della differenza tra le log-verosimiglianze massimizzate si confronta con un $\chi^2$ con tanti gradi di libertà quanti sono i parametri aggiuntivi:
+
+```{r}
+#| label: lrt
+ll_gamma <- -fit_g$value
+ll_exp <- sum(dexp(ozone, 1 / mean(ozone), log = TRUE))
+lr <- 2 * (ll_gamma - ll_exp)
+c(LR = lr, p = pchisq(lr, df = 1, lower.tail = FALSE))
+```
+
+L'esponenziale è chiaramente inadeguata. È il test che sta dietro `anova(m1, m2, test = "Chisq")` per i GLM.
+
+### L'approssimazione $\chi^2$ regge? Verifichiamo
+
+"Per $n$ grande" è una promessa vaga. Simuliamo campioni esponenziali e contiamo quante volte ciascun intervallo al 95% per il tasso contiene il valore vero:
+
+```{r}
+#| label: coverage
+set.seed(7)
+coverage <- sapply(c(5, 12, 50), \(n) {
+  covered <- replicate(5000, {
+    y <- rexp(n, rate = 1)
+    r <- 1 / mean(y)
+    wald <- abs(r - 1) < 1.96 * r / sqrt(n)
+    lr <- 2 * (n * log(r) - n - (0 - sum(y)))
+    c(wald = wald, lik_ratio = lr < qchisq(0.95, 1))
+  })
+  rowMeans(covered)
+})
+colnames(coverage) <- paste("n =", c(5, 12, 50))
+round(coverage, 3)
+```
+
+Entrambi sono vicini al 95% nominale anche con campioni piccoli, perché l'esponenziale è un modello che si comporta bene. (Qui l'intervallo di Wald sbaglia soprattutto da un lato, essendo simmetrico attorno a una stima asimmetrica.) Più del risultato conta l'abitudine: **quando $n$ è piccolo o il modello è insolito, simula.**
+
+::: {.callout-warning .pitfall}
+## Errori comuni
+
+1. **Leggere la verosimiglianza come probabilità del parametro.** Per quella servono una distribuzione a priori e il [teorema di Bayes](../07-probability/28-randomness-simulation.qmd).
+2. **Confrontare log-verosimiglianze calcolate su dati diversi**, o su `y` e `log(y)`. Senza una correzione non sono confrontabili (Esercizio 4).
+3. **Fidarsi ciecamente dell'ottimizzatore.** Controlla `convergence`, prova altri punti di partenza e usa una parametrizzazione senza vincoli.
+4. **Usare il $\chi^2$ quando il valore sotto l'ipotesi nulla è sul bordo**, ad esempio per verificare se una varianza è 0: il p-value usuale è allora troppo grande.
+5. **Pensare che la massima verosimiglianza protegga da un modello sbagliato.** Trova i parametri migliori *dentro* la famiglia che hai scelto.
+:::
+
+## 9. Verifica la comprensione
+
+::: {.callout-note collapse="true" icon="false"}
+## D1. Due studi stimano la stessa proporzione, 0.70: 7 su 10 e 700 su 1000. In che cosa differiscono le curve di verosimiglianza?
+
+Stesso picco, larghezza molto diversa: la seconda è circa 10 volte più stretta, perché l'errore standard diminuisce con $\sqrt{n}$ e il campione è 100 volte più grande.
+:::
+
+::: {.callout-note collapse="true" icon="false"}
+## D2. Due modelli annidati hanno log-verosimiglianze −120.4 (3 parametri) e −117.9 (5 parametri). Quanto vale la statistica LR, e con che cosa la confronti?
+
+$2 \times 2.5 = 5$, da confrontare con un $\chi^2_2$, il cui quantile 0.95 è 5.99: nessuna evidenza convincente a favore del modello più grande (p ≈ 0.08).
+:::
+
+::: {.callout-note collapse="true" icon="false"}
+## D3. Una log-verosimiglianza positiva: è un errore?
+
+Non necessariamente. Per dati continui la verosimiglianza è un prodotto di **densità**, che possono superare 1. Hanno significato solo le differenze tra log-verosimiglianze sugli stessi dati.
+:::
+
+## 10. Esercizi
+
+::: {.exercise}
+[★]{.stars} **Esercizio 1 — Poisson a mano.** Scrivi la log-verosimiglianza di una Poisson per `InsectSprays$count[InsectSprays$spray == "C"]`, massimizzala con `optimize()` e confronta con la media.
+
+::: {.callout-tip collapse="true"}
+## Soluzione
+
+```r
+y <- InsectSprays$count[InsectSprays$spray == "C"]
+ll <- function(mu) sum(dpois(y, mu, log = TRUE))
+optimize(ll, c(0.01, 20), maximum = TRUE)$maximum
+mean(y)
+```
+Entrambi valgono circa 2.08: la SMV della media di una Poisson è la media campionaria.
+:::
+:::
+
+::: {.exercise}
+[★★]{.stars} **Esercizio 2 — intervalli e riparametrizzazione.** Per `aircondit`, calcola direttamente l'intervallo di Wald al 95% per la *media* $\mu = 1/\lambda$ ($\text{SE} = \hat\mu/\sqrt n$) e confrontalo con il reciproco dell'intervallo di Wald per $\lambda$. Fai lo stesso con l'intervallo del rapporto di verosimiglianza.
+
+::: {.callout-tip collapse="true"}
+## Soluzione
+
+```r
+mu_hat <- mean(hours)
+mu_hat + c(-1, 1) * 1.96 * mu_hat / sqrt(length(hours))
+rev(1 / ci_wald)
+rev(1 / ci_lr)
+```
+I primi due sono molto diversi (circa da 47 a 169 contro da 69 a 249 ore): l'intervallo di Wald dipende dalla scala su cui lo calcoli. L'intervallo del rapporto di verosimiglianza per la media *è* il reciproco di quello per il tasso, circa da 64 a 202 ore.
+:::
+:::
+
+::: {.exercise}
+[★★]{.stars} **Esercizio 3 — debug.** Questo codice si ferma con un errore o restituisce valori senza senso. Perché? Correggilo in due modi.
+
+```r
+nll <- function(par) -sum(log(dgamma(ozone, par[1], par[2])))
+optim(c(50, 50), nll)
+```
+
+::: {.callout-tip collapse="true"}
+## Soluzione
+
+I valori iniziali sono assurdi (una gamma con media 1 per dati intorno a 40), quindi `dgamma()` restituisce 0 e `log(0)` è `-Inf`: la funzione non è calcolabile nel punto iniziale. Correzioni: usare `log = TRUE` *e* valori iniziali sensati, oppure lavorare con `exp(par)` così che non si possano proporre parametri negativi. Meglio ancora, entrambe le cose, come nella Sezione 6.
+:::
+:::
+
+::: {.exercise}
+[★★★]{.stars} **Esercizio 4 — un concorrente log-normale.** Confronta con l'AIC la gamma e una **log-normale** per i dati sull'ozono. Usa `dlnorm()`. Poi spiega perché `AIC(lm(log(ozone) ~ 1))` non si può confrontare con l'AIC della gamma.
+
+::: {.callout-tip collapse="true"}
+## Soluzione
+
+```r
+m <- mean(log(ozone))
+s <- sqrt(mean((log(ozone) - m)^2))
+aic_ln <- -2 * sum(dlnorm(ozone, m, s, log = TRUE)) + 4
+c(gamma = aic_g, lognormal = aic_ln)
+AIC(lm(log(ozone) ~ 1))
+AIC(lm(log(ozone) ~ 1)) + 2 * sum(log(ozone))   # = aic_ln
+```
+La gamma ha l'AIC più basso (di circa 6). L'AIC del modello per `log(ozone)` si riferisce alla densità di *un'altra variabile*. Il cambio di variabile moltiplica la densità per $1/y$, quindi prima di confrontare bisogna aggiungere $2\sum\log y_i$.
+:::
+:::
+
+## Riepilogo
+
+| Idea / funzione | A che cosa serve |
+|---|---|
+| `sum(d...(y, theta, log = TRUE))` | Log-verosimiglianza di un modello |
+| `optimize()` / `optim(hessian = TRUE)` | La massimizzano, in una / più dimensioni |
+| `sqrt(diag(solve(hessian)))` | Errori standard dalla curvatura |
+| Intervallo del rapporto di verosimiglianza | Valori entro 1.92 dal massimo |
+| $2(\ell_1 - \ell_0)$ contro $\chi^2$ | Test per modelli annidati |
+
+- La verosimiglianza ordina i valori dei parametri secondo quanto rendono probabili i dati **osservati**.
+- Il picco è la stima; la curvatura è la precisione.
+- `lm()`, `glm()`, AIC e i test delle prossime lezioni sono tutti applicazioni di quest'unica idea.
+
+::: {.callout-note collapse="true" icon="false"}
+## Per saperne di più
+
+- Pawitan, *In All Likelihood: Statistical Modelling and Inference Using Likelihood*, Oxford University Press
+- Azzalini, *Statistical Inference Based on the Likelihood*, Chapman & Hall
+:::

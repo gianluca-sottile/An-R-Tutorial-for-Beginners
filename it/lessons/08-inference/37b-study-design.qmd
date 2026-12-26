@@ -1,0 +1,384 @@
+---
+title: "Disegno dello studio e domande causali"
+subtitle: "Perché randomizzare, per che cosa aggiustare, e per che cosa no"
+description: "Scopri con una simulazione perché un trattamento utile può sembrare dannoso, che cosa si ottiene con la randomizzazione, in che cosa differiscono confondenti, mediatori e collider, e come leggere un diagramma causale prima di decidere che cosa mettere in un modello."
+---
+
+{{< include ../../../_extensions/r-wasm/live/_knitr.qmd >}}
+
+::: {.lesson-meta}
+[Livello 3 · Inferenza]{.level-3} [⏱ ~75 min]{} [Prerequisiti: [La logica del test d'ipotesi](33-hypothesis-testing.qmd), [Correlazione](../06-visualization/27-correlation.qmd)]{}
+:::
+
+::: {.callout-note .objectives}
+## Obiettivi di apprendimento
+
+Al termine di questa lezione sarai in grado di:
+
+- dire che cos'è un **effetto causale** e perché non si può mai osservare su una singola persona;
+- spiegare che cosa garantisce la **randomizzazione**, e che cosa no;
+- distinguere un **confondente** da un **mediatore** e da un **collider**;
+- usare un semplice **diagramma causale** per decidere per che cosa aggiustare;
+- riconoscere il disegno a blocchi, e la differenza tra *campionamento* casuale e *assegnazione* casuale.
+:::
+
+```{r}
+#| label: setup
+#| include: false
+source(here::here("_common.R"))
+```
+
+```{r}
+#| label: packages
+library(ggplot2)
+```
+
+## 1. Perché il disegno conta più del test?
+
+Un ospedale confronta i pazienti che hanno ricevuto un nuovo farmaco con quelli che non l'hanno ricevuto. I pazienti trattati sono andati **peggio**, il p-value è minuscolo, il campione è grande. Bisogna ritirare il farmaco?
+
+Costruiamo quell'ospedale, così da conoscere la verità. La gravità è un punteggio standardizzato: più è alto, più il paziente è grave. Il farmaco **migliora** il punteggio di recupero di esattamente 3 punti per tutti.
+
+```{r}
+#| label: hospital
+set.seed(1)
+n <- 5000
+severity <- rnorm(n)
+# i medici danno il farmaco soprattutto ai pazienti più gravi
+drug <- rbinom(n, size = 1, prob = plogis(1.5 * severity))
+recovery <- 50 - 5 * severity + 3 * drug + rnorm(n, sd = 5)
+
+obs_test <- t.test(recovery[drug == 1], recovery[drug == 0])
+obs_diff <- unname(obs_test$estimate[1] - obs_test$estimate[2])
+obs_diff
+obs_test$p.value
+```
+
+I pazienti trattati hanno un punteggio **più basso** di `r round(abs(obs_diff), 1)` punti, con un'evidenza statistica schiacciante, benché il farmaco aiuti ciascuno di loro. Il test t non ha sbagliato nulla: riporta correttamente che i due gruppi differiscono. Non può sapere che differivano già *prima* del trattamento. **Un campione più grande non aiuta**: dà soltanto una risposta sbagliata più precisa.
+
+## 2. Che cos'è un effetto causale?
+
+Per ogni paziente immagina due esiti: il recupero *con* il farmaco e il recupero *senza*. L'**effetto causale** per quel paziente è la differenza. Ne vediamo sempre solo uno: l'altro è **controfattuale**.
+
+Poiché gli effetti individuali non sono osservabili, puntiamo a una media: l'**effetto medio del trattamento** (ATE, *average treatment effect*), cioè la differenza media tra il caso in cui tutti fossero trattati e quello in cui non lo fosse nessuno. La domanda diventa: *quando la differenza tra due gruppi osservati stima l'ATE?* Quando i gruppi sono **confrontabili**, cioè quando i non trattati mostrano che cosa sarebbe successo ai trattati senza trattamento.
+
+::: {.callout-note .deeper collapse="true"}
+## Per approfondire: gli esiti potenziali
+
+Indichiamo con $Y_i(1)$ e $Y_i(0)$ i due esiti potenziali e con $A_i$ il trattamento ricevuto. L'ATE è $E[Y(1) - Y(0)]$. La differenza osservata si scompone in
+
+$$
+E[Y \mid A=1] - E[Y \mid A=0] =
+\underbrace{E[Y(1) - Y(0) \mid A=1]}_{\text{effetto sui trattati}} +
+\underbrace{E[Y(0) \mid A=1] - E[Y(0) \mid A=0]}_{\text{distorsione da selezione}} .
+$$
+
+L'identificazione richiede tre assunzioni: **consistenza** (l'esito osservato coincide con l'esito potenziale del trattamento ricevuto, senza interferenza tra unità), **scambiabilità** ($Y(0), Y(1)$ indipendenti da $A$, eventualmente date le covariate $X$) e **positività** ($0 < P(A=1 \mid X) < 1$). La randomizzazione garantisce per costruzione scambiabilità e positività; negli studi osservazionali la scambiabilità dato $X$ è un'assunzione che i dati non possono verificare.
+:::
+
+## 3. Che cosa si ottiene con la randomizzazione
+
+Ora gli stessi pazienti entrano in un esperimento: chi riceve il farmaco lo decide una moneta.
+
+```{r}
+#| label: randomised
+set.seed(2)
+drug_rct <- rbinom(n, size = 1, prob = 0.5)
+recovery_rct <- 50 - 5 * severity + 3 * drug_rct + rnorm(n, sd = 5)
+rct_test <- t.test(recovery_rct[drug_rct == 1], recovery_rct[drug_rct == 0])
+rct_diff <- unname(rct_test$estimate[1] - rct_test$estimate[2])
+rct_diff
+rct_test$conf.int
+```
+
+```{r}
+#| label: fig-balance
+#| fig-cap: "Gravità prima del trattamento. A sinistra decidono i medici, e i trattati sono più gravi. A destra decide una moneta, e i due gruppi si assomigliano."
+designs <- c("Decidono i medici", "Randomizzato")
+groups <- c("senza farmaco", "con farmaco")
+balance <- data.frame(
+  severity = rep(severity, 2),
+  group = factor(c(drug, drug_rct), levels = 0:1, labels = groups),
+  design = factor(rep(designs, each = n), levels = designs)
+)
+ggplot(balance, aes(severity, fill = group)) +
+  geom_density(alpha = 0.5) +
+  facet_wrap(~ design) +
+  labs(x = "Gravità prima del trattamento", y = "Densità", fill = NULL)
+```
+
+La stima, `r round(rct_diff, 2)`, è vicina al valore vero 3. Lo stesso test t che prima ingannava ora è affidabile, perché è cambiato il **disegno**.
+
+- La randomizzazione bilancia in media **tutte** le variabili precedenti al trattamento, comprese quelle che nessuno ha misurato o immaginato.
+- "In media" è importante: in uno studio piccolo restano squilibri casuali. Fanno parte dell'incertezza che l'intervallo di confidenza già descrive.
+- **Non** protegge da ciò che accade dopo: abbandoni, pazienti che non assumono il farmaco, esiti valutati da chi conosce il trattamento.
+
+::: {.callout-important}
+## Campionamento casuale e assegnazione casuale sono cose diverse
+
+Il **campionamento casuale** decide *chi entra nello studio*: permette di generalizzare alla popolazione. L'**assegnazione casuale** decide *chi riceve quale trattamento*: permette di parlare di cause. Una sperimentazione clinica su volontari ha la seconda ma non il primo; un buon sondaggio ha il primo ma non la seconda.
+:::
+
+### Blocchi: eliminare la variabilità che conosci
+
+Se sai che una variabile conta, non lasciarla al caso: forma **blocchi** di unità simili e randomizza dentro ogni blocco. Il disegno appaiato della [lezione sul test t](34-t-tests.qmd) è l'esempio più piccolo, con blocchi di ampiezza 2. Confrontiamo la precisione dei due disegni con 40 pazienti:
+
+```{r}
+#| label: blocking
+set.seed(3)
+one_trial <- function(blocked) {
+  sev <- sort(rnorm(40))               # vicini di gravità simile
+  a <- if (blocked) {
+    as.vector(replicate(20, sample(0:1)))   # uno per tipo in ogni coppia
+  } else {
+    sample(rep(0:1, 20))
+  }
+  y <- 50 - 5 * sev + 3 * a + rnorm(40, sd = 5)
+  mean(y[a == 1]) - mean(y[a == 0])
+}
+est <- cbind(complete = replicate(2000, one_trial(FALSE)),
+             blocked  = replicate(2000, one_trial(TRUE)))
+block_sd <- apply(est, 2, sd)
+colMeans(est)
+block_sd
+```
+
+Entrambi i disegni sono non distorti, ma l'errore standard scende da `r round(block_sd[1], 2)` a `r round(block_sd[2], 2)`: più o meno lo stesso guadagno di un `r round(100 * ((block_sd[1] / block_sd[2])^2 - 1))`% di pazienti in più, gratis. L'analisi deve rispettare il disegno (qui un test appaiato, oppure un modello che contenga il blocco). *Metti nei blocchi ciò che puoi, randomizza ciò che non puoi.*
+
+## 4. Quando non puoi randomizzare: tre ruoli per una terza variabile
+
+Nessuno può randomizzare il fumo, la povertà o i terremoti. Con dati osservazionali proviamo a rendere confrontabili i gruppi **aggiustando** per altre variabili. Ma per quali? "Tutte quelle che ho" è la risposta sbagliata. Conta il **ruolo causale** della variabile, che si disegna con frecce dalle cause agli effetti (un *grafo aciclico diretto*, **DAG**).
+
+| Ruolo di Z | Diagramma | Aggiustare per Z? |
+|---|---|---|
+| **Confondente**: causa sia X sia Y | X ← Z → Y | **Sì**: altrimenti X e Y sono associate attraverso Z |
+| **Mediatore**: il modo in cui X agisce su Y | X → Z → Y | **No**, se vuoi l'effetto totale: ne toglieresti una parte |
+| **Collider**: causato sia da X sia da Y | X → Z ← Y | **No**: aggiustare *crea* un'associazione che non c'era |
+
+Vediamo ciascun caso all'opera. Qui "aggiustare" significa aggiungere la variabile a `lm()`, che confronta unità con lo stesso valore di quella variabile (lo studierai in [Regressione multipla](../09-regression/39-multiple-regression.qmd)).
+
+### Confondente: aggiusta
+
+Nell'ospedale, la gravità causa sia la prescrizione sia il recupero.
+
+```{r}
+#| label: confounder
+b_crude <- coef(lm(recovery ~ drug))["drug"]
+b_adj   <- coef(lm(recovery ~ drug + severity))["drug"]
+c(crude = unname(b_crude), adjusted = unname(b_adj), truth = 3)
+```
+
+Confrontando pazienti di pari gravità il segno si inverte e ritroviamo la verità. Ha funzionato perché la gravità era l'*unico* confondente ed era misurata senza errore. Negli studi reali nessuna delle due cose è garantita, e un confondente non misurato lascia una distorsione che nessun output rivelerà.
+
+### Mediatore: non aggiustare per l'effetto totale
+
+Un programma di allenamento (X) aumenta le ore di pratica settimanali (Z), e la pratica migliora il punteggio (Y). Non ci sono altre strade: l'effetto totale del programma è $2 \times 3 = 6$ punti.
+
+```{r}
+#| label: mediator
+set.seed(4)
+programme <- rbinom(n, 1, 0.5)
+practice <- 2 * programme + rnorm(n)
+score <- 3 * practice + rnorm(n)
+b_med <- c(total = unname(coef(lm(score ~ programme))["programme"]),
+           adjusted_for_practice =
+             unname(coef(lm(score ~ programme + practice))["programme"]))
+round(b_med, 2)
+```
+
+Aggiustare per la pratica fa sembrare inutile un programma molto efficace: tra persone che si esercitano allo stesso modo, non gli resta nulla da aggiungere. Il coefficiente non è sbagliato, risponde a un'altra domanda.
+
+### Collider: aggiustare crea un'associazione
+
+In questa popolazione simulata il talento e l'aspetto sono indipendenti. Si diventa famosi quando la *somma* dei due è abbastanza alta.
+
+```{r}
+#| label: collider
+set.seed(5)
+talent <- rnorm(n)
+looks <- rnorm(n)
+famous <- talent + looks > 1.5
+r_all <- cor(talent, looks)
+r_fam <- cor(talent[famous], looks[famous])
+c(everybody = r_all, famous_only = r_fam)
+```
+
+```{r}
+#| label: fig-collider
+#| fig-cap: "Talento e aspetto non sono legati nella popolazione, ma lo sono fortemente e negativamente tra i famosi (arancione): selezionare su un effetto comune crea l'associazione."
+ggplot(data.frame(talent, looks, famous)[1:1500, ],
+       aes(looks, talent, colour = famous)) +
+  geom_point(alpha = 0.5) +
+  scale_colour_manual(values = c("grey70", "#D55E00"),
+                      labels = c("non famosi", "famosi")) +
+  labs(x = "Aspetto", y = "Talento", colour = NULL)
+```
+
+Tra i famosi la correlazione è `r round(r_fam, 2)`: se una celebrità non è bella dev'essere per forza brava, altrimenti non sarebbe famosa. Non c'è nulla di causale. Questa **distorsione da collider** (o *da selezione*) compare ogni volta che il campione è selezionato in base a qualcosa che entrambe le variabili influenzano: i ricoverati, gli articoli pubblicati, chi risponde a un sondaggio.
+
+::: {.callout-tip .read-output}
+## Come decidere per che cosa aggiustare
+
+1. Scrivi la domanda causale: effetto di **che cosa** su **che cosa**?
+2. Disegna il diagramma *prima* di guardare i dati, usando le conoscenze sul problema.
+3. Aggiusta per le cause comuni; lascia fuori ciò che viene **dopo** il trattamento.
+4. Elenca i confondenti che non hai potuto misurare e di' in quale direzione potrebbero distorcere il risultato.
+
+Nessun p-value, AIC o procedura stepwise può farlo al posto tuo: le tre simulazioni qui sopra producono associazioni che a un computer sembrano identiche.
+:::
+
+::: {.callout-note .deeper collapse="true"}
+## Per approfondire: il criterio del backdoor
+
+Un insieme $Z$ è sufficiente a identificare l'effetto di $X$ su $Y$ se (i) nessuna variabile in $Z$ è discendente di $X$ e (ii) $Z$ blocca ogni cammino tra $X$ e $Y$ che inizia con una freccia **entrante** in $X$. Un cammino è bloccato se si condiziona a un suo nodo che non è un collider, oppure se *non* si condiziona a un collider (né ad alcun suo discendente). Quando $Z$ soddisfa il criterio,
+
+$$
+E[Y(x)] = E_Z\big\{ E[Y \mid X = x, Z] \big\} .
+$$
+
+L'aggiustamento con la regressione, il matching e la ponderazione con l'inverso della probabilità sono stimatori diversi di questa stessa quantità. Condividono la stessa assunzione di identificazione: nessuno di loro ripara un confondente mancante. Il pacchetto **dagitty** trova gli insiemi sufficienti a partire dal diagramma.
+:::
+
+::: {.callout-warning .pitfall}
+## Errori comuni
+
+1. **"Il campione è enorme, quindi il risultato è affidabile."** La dimensione riduce l'errore casuale, non la distorsione.
+2. **"Abbiamo controllato per tutto."** Hai controllato per ciò che hai misurato. E controllare per un mediatore o un collider peggiora le cose.
+3. **Interpretare in modo causale tutti i coefficienti di un modello.** L'insieme di aggiustamento è scelto per *un* effetto; gli altri coefficienti in generale non hanno una lettura causale (la *Table 2 fallacy*).
+4. **Fare test sull'equilibrio iniziale dopo aver randomizzato.** Ogni differenza è dovuta al caso per costruzione: il test risponde a una domanda di cui si conosce già la risposta.
+5. **Analizzare un esperimento appaiato o a blocchi come se le unità fossero indipendenti.**
+:::
+
+## 5. Verifica la comprensione
+
+::: {.callout-note collapse="true" icon="false"}
+## D1. Chi possiede un cavallo vive più a lungo. Indica un confondente plausibile.
+
+La ricchezza: rende possibile possedere un cavallo e migliora la salute in molti modi. Cavallo ← ricchezza → longevità.
+:::
+
+::: {.callout-note collapse="true" icon="false"}
+## D2. Uno studio sull'effetto di un antipertensivo sull'ictus aggiusta per la pressione misurata *dopo* sei mesi di trattamento. Che cosa non va?
+
+La pressione successiva è un **mediatore**: è il modo in cui il farmaco agisce. Aggiustare per essa elimina gran parte dell'effetto studiato. La pressione *prima* del trattamento sarebbe invece un aggiustamento legittimo.
+:::
+
+::: {.callout-note collapse="true" icon="false"}
+## D3. Uno studio randomizzato su volontari trova che un farmaco funziona. Possiamo concludere che funzioni in tutta la popolazione?
+
+La randomizzazione sostiene l'affermazione causale **per persone simili ai volontari** (*validità interna*). Estenderla a tutti (*validità esterna*) richiede un ulteriore argomento, perché i volontari non sono un campione casuale e in altri l'effetto può essere diverso.
+:::
+
+## 6. Esercizi
+
+### Interattivi (da eseguire nel browser)
+
+::: {.exercise}
+[★]{.stars} **Esercizio 1 — un confondente più debole.** Il codice ripete l'ospedale con una preferenza per i pazienti gravi regolata da `k`. Prova `k = 0`, `0.5` e `3`. Quando la differenza grezza è vicina all'effetto vero di 3?
+
+```{webr}
+#| exercise: ex_37b_1
+set.seed(1)
+k <- ______
+severity <- rnorm(5000)
+drug <- rbinom(5000, 1, plogis(k * severity))
+recovery <- 50 - 5 * severity + 3 * drug + rnorm(5000, sd = 5)
+mean(recovery[drug == 1]) - mean(recovery[drug == 0])
+```
+
+::: {.hint exercise="ex_37b_1"}
+Con `k = 0` la probabilità di trattamento è `plogis(0)`, cioè 0.5 per tutti.
+:::
+
+::: {.solution exercise="ex_37b_1"}
+```r
+set.seed(1)
+k <- 0
+severity <- rnorm(5000)
+drug <- rbinom(5000, 1, plogis(k * severity))
+recovery <- 50 - 5 * severity + 3 * drug + rnorm(5000, sd = 5)
+mean(recovery[drug == 1]) - mean(recovery[drug == 0])
+```
+Solo con `k = 0`, che è la randomizzazione. Più è forte il legame tra gravità e trattamento, maggiore è la distorsione.
+:::
+:::
+
+::: {.exercise}
+[★★]{.stars} **Esercizio 2 — un collider in ospedale.** Due malattie, A e B, sono indipendenti e ciascuna colpisce il 10% delle persone. Chi ne ha almeno una viene ricoverato. Calcola la proporzione con B tra chi ha e chi non ha A, prima nella popolazione e poi in ospedale.
+
+```{webr}
+#| exercise: ex_37b_2
+set.seed(1)
+A <- rbinom(100000, 1, 0.1)
+B <- rbinom(100000, 1, 0.1)
+tapply(B, A, mean)
+hospital <- ______
+tapply(B[hospital], A[hospital], mean)
+```
+
+::: {.hint exercise="ex_37b_2"}
+"Almeno una" è l'*oppure* logico: `A == 1 | B == 1`.
+:::
+
+::: {.solution exercise="ex_37b_2"}
+```r
+set.seed(1)
+A <- rbinom(100000, 1, 0.1)
+B <- rbinom(100000, 1, 0.1)
+tapply(B, A, mean)
+hospital <- A == 1 | B == 1
+tapply(B[hospital], A[hospital], mean)
+```
+Nella popolazione B colpisce circa il 10% in entrambi i gruppi. In ospedale chi non ha A ha per forza B (100%), contro circa il 10% di chi ha A: un'associazione negativa fortissima ma artificiale, nota come **paradosso di Berkson**.
+:::
+:::
+
+### Da svolgere sul tuo computer
+
+::: {.exercise}
+[★★]{.stars} **Esercizio 3 — disegna prima di stimare.** Vuoi l'effetto dell'**attività fisica** sulla **depressione** negli adulti. Classifica ogni variabile come confondente, mediatore, collider o nessuno dei tre: età; qualità del sonno misurata dopo l'attività; essere in cura presso una clinica psichiatrica; una malattia cronica iniziata anni prima.
+
+::: {.callout-tip collapse="true"}
+## Soluzione
+
+**Età**: confondente (influenza entrambe). **Sonno dopo l'attività**: plausibilmente un mediatore. **Essere in cura**: conseguenza della depressione, e forse influenzata anche da uno stile di vita attivo, quindi un collider o un discendente dell'esito; mai aggiustare o selezionare in base a essa. **Malattia cronica precedente**: confondente. Si possono difendere risposte diverse disegnando un diagramma diverso: è proprio questo il punto, il diagramma rende l'assunzione visibile e discutibile.
+:::
+:::
+
+::: {.exercise}
+[★★★]{.stars} **Esercizio 4 — un confondente misurato male.** Nell'ospedale della Sezione 1, supponi che la gravità sia registrata con errore: `sev_obs <- severity + rnorm(n, sd = s)`. Calcola l'effetto aggiustato del farmaco per `s = 0`, `0.5`, `1` e `2`. Che cosa impari?
+
+::: {.callout-tip collapse="true"}
+## Soluzione
+
+```r
+set.seed(6)
+sapply(c(0, 0.5, 1, 2), \(s) {
+  sev_obs <- severity + rnorm(n, sd = s)
+  coef(lm(recovery ~ drug + sev_obs))["drug"]
+})
+```
+All'aumentare dell'errore la stima si sposta dal valore vero verso quello grezzo e sbagliato. Aggiustare per un confondente misurato male elimina solo **una parte** del confondimento (*confondimento residuo*), e l'output non dà alcun avviso.
+:::
+:::
+
+## Riepilogo
+
+| Idea | In breve |
+|---|---|
+| Effetto causale | Differenza tra due esiti potenziali, di cui se ne vede uno solo |
+| Assegnazione casuale | Rende i gruppi confrontabili su tutto, misurato o no |
+| Blocchi | Randomizzare dentro gruppi di unità simili: più precisione |
+| Confondente X ← Z → Y | Aggiusta |
+| Mediatore X → Z → Y | Non aggiustare per l'effetto totale |
+| Collider X → Z ← Y | Mai aggiustare o selezionare in base a esso |
+
+- Il **disegno** decide se una differenza si può leggere in modo causale; il test ne misura solo la precisione.
+- Per quali variabili aggiustare è una decisione **di merito**, da prendere prima di guardare i risultati.
+
+::: {.callout-note collapse="true" icon="false"}
+## Per saperne di più
+
+- Hernán & Robins, *Causal Inference: What If*, <https://miguelhernan.org/whatifbook>
+- Cunningham, *Causal Inference: The Mixtape*, <https://mixtape.scunning.com>
+:::

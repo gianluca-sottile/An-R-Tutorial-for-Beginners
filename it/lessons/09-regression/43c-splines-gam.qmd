@@ -1,0 +1,315 @@
+---
+title: "Spline e modelli additivi generalizzati"
+subtitle: "Lasciare ai dati la forma di una curva, senza sovradattamento"
+description: "Passa dai polinomi alle spline, controlla le oscillazioni con una penalità, stima e leggi i GAM con mgcv, verifica la dimensione della base e combina più effetti lisci in un unico modello interpretabile."
+---
+
+::: {.lesson-meta}
+[Livello 4 · Modelli e apprendimento]{.level-4} [⏱ ~85 min]{} [Prerequisiti: [Regressione multipla](39-multiple-regression.qmd), [Regressione penalizzata](43-penalized-regression.qmd)]{}
+:::
+
+::: {.callout-note .objectives}
+## Obiettivi di apprendimento
+
+Al termine di questa lezione sarai in grado di:
+
+- spiegare perché i **polinomi** di grado elevato sono un cattivo modo di disegnare curve;
+- descrivere una **spline** come una regressione su funzioni di base;
+- stimare un **GAM** con `mgcv::gam()` e leggerne riassunto e grafici;
+- interpretare i **gradi di libertà effettivi** e verificare la dimensione della base;
+- confrontare un modello liscio con uno lineare.
+:::
+
+```{r}
+#| label: setup
+#| include: false
+source(here::here("_common.R"))
+```
+
+```{r}
+#| label: packages
+library(mgcv)      # gam()
+library(splines)   # ns(), bs()
+library(ggplot2)
+```
+
+## 1. Curve che nessuna trasformazione raddrizza
+
+`mcycle` (pacchetto MASS) riporta l'accelerazione della testa di un manichino, in *g*, durante un incidente simulato in moto.
+
+```{r}
+#| label: fig-poly
+#| fig-cap: "Accelerazione della testa dopo l'urto con polinomi di grado 3 e 15. Il primo non coglie la forma; il secondo la segue ma oscilla ai margini, dove i dati sono pochi."
+mcycle <- MASS::mcycle
+ggplot(mcycle, aes(times, accel)) +
+  geom_point(alpha = 0.5) +
+  geom_smooth(aes(colour = "3"), method = "lm", formula = y ~ poly(x, 3),
+              se = FALSE) +
+  geom_smooth(aes(colour = "15"), method = "lm", formula = y ~ poly(x, 15),
+              se = FALSE) +
+  scale_colour_manual(values = c("3" = "#0072B2", "15" = "#D55E00"),
+                      limits = c("3", "15")) +
+  labs(x = "Millisecondi dopo l'urto", y = "Accelerazione (g)",
+       colour = "Grado")
+```
+
+Logaritmi e quadrati non bastano. I polinomi sono **globali**: un punto a sinistra influenza la curva a destra, e un grado elevato produce oscillazioni ai margini. Vogliamo una curva che si pieghi dove i dati lo chiedono, e solo lì.
+
+## 2. Spline: pezzi raccordati
+
+Una **spline cubica** è fatta di polinomi cubici su intervalli consecutivi, raccordati in punti detti **nodi** in modo che la curva, la sua pendenza e la sua curvatura siano continue. Una spline **naturale** è inoltre lineare oltre i nodi esterni, il che calma i margini.
+
+La buona notizia: è ancora un modello lineare. `ns(times, df = 8)` sostituisce una colonna con 8 **funzioni di base**, e `lm()` ne stima i pesi.
+
+```{r}
+#| label: fig-basis
+#| fig-cap: "Le otto funzioni di base di una spline naturale (in alto) e la curva stimata (in basso), che è una loro somma pesata più un'intercetta."
+#| fig-height: 6
+t_grid <- data.frame(times = seq(min(mcycle$times), max(mcycle$times),
+                                 length.out = 300))
+m_ns <- lm(accel ~ ns(times, df = 8), data = mcycle)
+basis <- predict(ns(mcycle$times, df = 8), t_grid$times)
+par(mfrow = c(2, 1), mar = c(4, 4, 1, 1))
+matplot(t_grid$times, basis, type = "l", lty = 1, lwd = 2,
+        xlab = "", ylab = "Funzioni di base")
+plot(accel ~ times, data = mcycle, col = "grey50",
+     xlab = "Millisecondi dopo l'urto", ylab = "Accelerazione (g)")
+lines(t_grid$times, predict(m_ns, t_grid), lwd = 3, col = "#D55E00")
+par(mfrow = c(1, 1))
+```
+
+Quante funzioni di base? Troppo poche non colgono la forma, troppe seguono il rumore. Potremmo confrontarle:
+
+```{r}
+#| label: choose-df
+dfs <- c(4, 6, 8, 10, 15, 25)
+data.frame(gl = dfs, AIC = sapply(dfs, \(d) {
+  AIC(lm(accel ~ ns(times, df = d), data = mcycle))
+}))
+```
+
+Funziona, ma è scomodo, e con più predittori diventa ingestibile. C'è un'idea migliore, che hai già incontrato.
+
+## 3. Spline penalizzate: tanti nodi più una penalità
+
+Prendi **più** funzioni di base del necessario e penalizza le oscillazioni, esattamente come la [regressione ridge](43-penalized-regression.qmd) penalizza i coefficienti grandi:
+
+$$
+\underbrace{\sum_i \{y_i - f(x_i)\}^2}_{\text{adattamento}} \;+\; \lambda \underbrace{\int f''(x)^2\,dx}_{\text{oscillazione}} .
+$$
+
+Con $\lambda = 0$ la curva insegue ogni punto; per $\lambda \to \infty$ diventa una retta. `mgcv::gam()` stima $\lambda$ dai dati. Un termine scritto `s(x)` significa "una funzione liscia di x".
+
+```{r}
+#| label: gam-mcycle
+g1 <- gam(accel ~ s(times, k = 20), data = mcycle, method = "REML")
+summary(g1)
+```
+
+::: {.callout-tip .read-output}
+## Come leggere questo output
+
+- **`edf`**, *gradi di libertà effettivi* = `r round(summary(g1)$edf, 1)`: la complessità realmente usata dopo la penalità. 1 significa una retta. Ne abbiamo offerti fino a 19 (`k - 1`) e la penalità ne ha tenuti circa `r round(summary(g1)$edf)`.
+- **`p-value`** del termine liscio: verifica se $f$ è **zero ovunque** (una linea piatta), *non* se è non lineare. È approssimato.
+- L'**intercetta** è la media di `accel`, perché ogni termine liscio è centrato in modo da avere media zero.
+- Non c'è una pendenza da riportare: **il risultato è il grafico**.
+:::
+
+```{r}
+#| label: fig-gam-mcycle
+#| fig-cap: "La stima del GAM con una banda al 95%. È piatta prima dell'urto, si piega bruscamente dopo, e non oscilla ai margini."
+pr <- predict(g1, t_grid, se.fit = TRUE)
+band <- data.frame(t_grid, fit = pr$fit, se = pr$se.fit)
+ggplot(band, aes(times, fit)) +
+  geom_point(data = mcycle, aes(y = accel), alpha = 0.4) +
+  geom_ribbon(aes(ymin = fit - 1.96 * se, ymax = fit + 1.96 * se),
+              fill = "#56B4E9", alpha = 0.4) +
+  geom_line(linewidth = 1) +
+  labs(x = "Millisecondi dopo l'urto", y = "Accelerazione (g)")
+```
+
+### `k` era abbastanza grande?
+
+`k` è solo un limite superiore. Se l'`edf` gli si avvicina, il limite potrebbe essere troppo stretto. `k.check()` aiuta: un p-value basso *e* un edf vicino a `k'` suggeriscono di aumentare `k`.
+
+```{r}
+#| label: k-check
+set.seed(1)
+k.check(g1)
+```
+
+Qui c'è ampio margine. (Guarda anche i residui, con `gam.check(g1)`: in questi dati la dispersione è molto minore prima dell'urto, quindi lì la banda è troppo larga e altrove troppo stretta.)
+
+::: {.callout-note .deeper collapse="true"}
+## Per approfondire: matrici di lisciamento, edf e REML
+
+Con matrice di base $X$ e penalità $\lambda\,\beta^\top S \beta$, la stima è $\hat\beta = (X^\top X + \lambda S)^{-1} X^\top y$: una regressione ridge generalizzata. I valori stimati sono $\hat y = A_\lambda y$ e i gradi di libertà effettivi sono $\operatorname{tr}(A_\lambda)$, che al crescere di $\lambda$ scende dal numero di funzioni di base verso la dimensione dello spazio non penalizzato.
+
+La penalità si può leggere come una distribuzione a priori gaussiana $\beta \sim N(0, \sigma^2 S^{-}/\lambda)$, cioè come un **effetto casuale**; $\lambda$ diventa un rapporto di varianze stimabile con la massima verosimiglianza ristretta (`method = "REML"`), come nella [prossima lezione](43d-mixed-models.qmd). REML è meno soggetto a sottolisciare rispetto alla convalida incrociata generalizzata. Le bande di `mgcv` derivano da questa lettura bayesiana e hanno una buona copertura *in media lungo x*, non in ogni singolo punto.
+:::
+
+## 4. Più effetti lisci: il modello additivo
+
+Un **modello additivo generalizzato** sostituisce le pendenze di una regressione con funzioni lisce:
+
+$$
+g\{E(y)\} = \beta_0 + f_1(x_1) + f_2(x_2) + \dots
+$$
+
+È *additivo*, quindi ogni effetto si può ancora disegnare e leggere da solo, e *generalizzato*, perché sono disponibili il legame e la famiglia di un [GLM](41-logistic-regression.qmd) (`family = binomial`, `poisson`...). Modelliamo il logaritmo dell'ozono con tre variabili meteorologiche:
+
+```{r}
+#| label: gam-air
+aq <- na.omit(airquality)
+g_air <- gam(log(Ozone) ~ s(Temp) + s(Wind) + s(Solar.R), data = aq,
+             method = "REML")
+summary(g_air)$s.table
+```
+
+```{r}
+#| label: fig-gam-air
+#| fig-cap: "Effetti parziali sul logaritmo dell'ozono, ciascuno a parità degli altri, con residui parziali (punti) e bande al 95%."
+#| fig-width: 8
+#| fig-height: 3.4
+par(mfrow = c(1, 3), cex = 1, mar = c(4, 4, 1, 0.5))
+plot(g_air, shade = TRUE, residuals = TRUE, pch = 16, cex = 0.4,
+     seWithMean = TRUE)
+par(mfrow = c(1, 1))
+```
+
+::: {.callout-tip .read-output}
+## Come leggere un grafico di effetto parziale
+
+- L'asse verticale è il **contributo** al predittore lineare, centrato in 0: qui una variazione del logaritmo dell'ozono. Una differenza di 0.7 raddoppia circa l'ozono, perché $e^{0.7} \approx 2$.
+- **Temperatura**: l'ozono cresce, più rapidamente quando fa caldo. **Vento**: l'ozono cala in fretta a basse velocità, poi si stabilizza. **Radiazione solare**: aumenta, poi si satura.
+- Le tacche in basso (*rug*) mostrano dove sono i dati. Dove la banda si allarga, la forma è un'ipotesi.
+:::
+
+### La curvatura serve?
+
+```{r}
+#| label: gam-vs-lm
+m_air <- lm(log(Ozone) ~ Temp + Wind + Solar.R, data = aq)
+AIC(m_air, g_air)
+```
+
+Il modello liscio ha un AIC più basso di `r round(AIC(m_air) - AIC(g_air), 1)`: un guadagno moderato. Il modello con le rette non è cattivo, ed è più facile da riportare. Se un termine liscio ha `edf` vicino a 1, semplificalo in un termine lineare.
+
+::: {.callout-warning}
+## Giorni consecutivi non sono indipendenti
+
+`airquality` è una serie giornaliera. Se il residuo di oggi somiglia a quello di ieri, il modello ha meno informazione di quanta creda: bande troppo strette e curve troppo ondulate. Guarda `acf(residuals(g_air))`; `mgcv::gamm()` permette di includere un errore autoregressivo.
+:::
+
+## 5. Tra modelli lineari e machine learning
+
+| | `lm()` | GAM | [Alberi con boosting](../10-ml/47-gradient-boosting.qmd) |
+|---|---|---|---|
+| Forma degli effetti | scelta da te | appresa, liscia | appresa, a gradini |
+| Interazioni | quelle che scrivi | quelle che scrivi (`te(x1, x2)`) | trovate automaticamente |
+| Interpretazione | coefficienti | un grafico per variabile | indiretta |
+| Incertezza | esatta sotto le assunzioni | bande approssimate | non fornita |
+
+::: {.callout-warning .pitfall}
+## Errori comuni
+
+1. **Estrapolare.** Oltre i dati una spline prosegue nella sua ultima direzione, senza alcuna buona ragione.
+2. **Leggere il p-value di `s(x)` come un test di non linearità.** Confronta invece con un modello lineare.
+3. **Dare un significato a ogni gobba.** Controlla se una linea orizzontale o una retta starebbe dentro la banda.
+4. **Due termini lisci di variabili che si muovono insieme.** È la *concurvità*, cugina non lineare della collinearità: vedi `concurvity(g_air)`.
+5. **Lasciare `k` al valore predefinito senza controllare.**
+:::
+
+## 6. Verifica la comprensione
+
+::: {.callout-note collapse="true" icon="false"}
+## D1. Un termine liscio ha edf = 1.0 e un p-value minuscolo. Che forma ha l'effetto?
+
+Una retta, chiaramente non piatta. Sostituisci `s(x)` con `x` e riporta la pendenza.
+:::
+
+::: {.callout-note collapse="true" icon="false"}
+## D2. Che cosa succede all'edf se in `g1` porti k da 20 a 40?
+
+Molto poco: è la penalità, non `k`, a controllare la complessità, purché `k` sia abbastanza grande. Cresce solo il tempo di calcolo.
+:::
+
+::: {.callout-note collapse="true" icon="false"}
+## D3. Perché l'R² di addestramento di un GAM con λ = 0 è una cattiva guida?
+
+Senza penalità la curva si adatta anche al rumore, quindi l'errore di addestramento è ottimistico: è il sovradattamento della [lezione 40](40-model-selection.qmd).
+:::
+
+## 7. Esercizi
+
+::: {.exercise}
+[★]{.stars} **Esercizio 1 — un primo GAM.** Stima `mpg ~ s(hp)` su `mtcars` con REML. Quanti gradi di libertà effettivi? Descrivi la forma in una frase.
+
+::: {.callout-tip collapse="true"}
+## Soluzione
+
+```r
+g_hp <- gam(mpg ~ s(hp), data = mtcars, method = "REML")
+summary(g_hp)$s.table
+plot(g_hp, shade = TRUE, residuals = TRUE, pch = 16)
+```
+L'edf è circa 3: la percorrenza cala rapidamente fino a circa 150–200 cavalli e poi si appiattisce. L'estremità destra dipende da una sola auto (la Maserati Bora), quindi lì la banda è larga.
+:::
+:::
+
+::: {.exercise}
+[★★]{.stars} **Esercizio 2 — il ruolo di λ.** Ristima `g1` con `sp = 1e-8`, `sp = 1` e `sp = 1e6` (`sp` fissa il parametro di lisciamento). Confronta gli edf e disegna le tre curve.
+
+::: {.callout-tip collapse="true"}
+## Soluzione
+
+```r
+fits <- lapply(c(1e-8, 1, 1e6), \(l)
+  gam(accel ~ s(times, k = 20), sp = l, data = mcycle))
+sapply(fits, \(f) sum(f$edf) - 1)
+plot(accel ~ times, data = mcycle, col = "grey60")
+for (i in 1:3) lines(t_grid$times, predict(fits[[i]], t_grid), col = i, lwd = 2)
+```
+Si passa da 19 gradi di libertà effettivi (tutte le funzioni di base, nessuna penalità) a 1 (una retta). REML ha scelto un valore intermedio.
+:::
+:::
+
+::: {.exercise}
+[★★★]{.stars} **Esercizio 3 — un modello logistico liscio.** Nell'esempio sul reddito della [lezione 41](41-logistic-regression.qmd) l'età aveva bisogno di un termine quadratico. Simula una versione più semplice, con $\text{logit}(p) = -1 + 3\sin(2\pi x)$ e $n = 500$, e ricostruisci la curva con un GAM e `family = binomial`.
+
+::: {.callout-tip collapse="true"}
+## Soluzione
+
+```r
+set.seed(3)
+x <- runif(500)
+y <- rbinom(500, 1, plogis(-1 + 3 * sin(2 * pi * x)))
+g_bin <- gam(y ~ s(x), family = binomial, method = "REML")
+grid <- data.frame(x = seq(0, 1, length.out = 200))
+plot(grid$x, plogis(-1 + 3 * sin(2 * pi * grid$x)), type = "l", lty = 2,
+     xlab = "x", ylab = "P(y = 1)")
+lines(grid$x, predict(g_bin, grid, type = "response"), lwd = 2)
+```
+La curva continua segue la verità tratteggiata, senza che nessuno le abbia detto che era un seno.
+:::
+:::
+
+## Riepilogo
+
+| Funzione / idea | A che cosa serve |
+|---|---|
+| `lm(y ~ ns(x, df))` | Spline di regressione con complessità fissata |
+| `gam(y ~ s(x), method = "REML")` | Spline penalizzata: complessità stimata dai dati |
+| `edf` | Complessità usata; 1 = retta |
+| `k.check()`, `gam.check()` | `k` è abbastanza grande? I residui vanno bene? |
+| `plot(g, shade = TRUE)` | Effetti parziali |
+
+- Una spline è un modello lineare su funzioni di base; una penalità le impedisce di sovradattarsi.
+- I GAM rinunciano alla pendenza unica ma conservano un effetto leggibile per ogni variabile.
+
+::: {.callout-note collapse="true" icon="false"}
+## Per saperne di più
+
+- Wood, *Generalized Additive Models: An Introduction with R* (2nd ed.), Chapman & Hall/CRC, 2017
+- James, Witten, Hastie & Tibshirani, *An Introduction to Statistical Learning* (2e), chapter 7, <https://www.statlearning.com>
+:::

@@ -24,6 +24,7 @@ core <- c(
   "GGally", "patchwork", "ggridges", "Hmisc", "naniar", "mice", "boot",
   # regression
   "broom", "car", "lmtest", "sandwich", "marginaleffects", "MASS", "pscl",
+  "lme4", "nlme", "mgcv", "quantreg", "survival",
   # machine learning (tidymodels)
   "tidymodels", "glmnet", "rpart", "rpart.plot", "ranger", "xgboost",
   "kernlab", "kknn", "finetune", "class", "embed",
