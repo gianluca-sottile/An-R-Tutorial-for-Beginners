@@ -4,6 +4,7 @@
 #   bash scripts/render-deep-learning.sh            # all six lessons
 #   bash scripts/render-deep-learning.sh 62 64      # only some of them
 set -u
+export LC_TIME=en_US.UTF-8   # English month names in the figures
 cd "$(dirname "$0")/.." || exit 1
 
 echo "== 1. R packages"

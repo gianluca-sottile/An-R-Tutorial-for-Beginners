@@ -505,6 +505,7 @@ round(b_final[b_final != 0], 3)
 ```
 
 These coefficients are on the original scale of the predictors: `glmnet` standardises internally and transforms back. The RMSE of the best pair is slightly optimistic, because it is the smallest of `r nrow(enet_cv)` values: an honest estimate needs the nested CV of section 8.
+
 ::: {.callout-warning .pitfall}
 ## Common pitfalls
 

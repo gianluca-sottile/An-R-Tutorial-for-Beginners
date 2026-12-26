@@ -503,6 +503,7 @@ round(b_final[b_final != 0], 3)
 ```
 
 Questi coefficienti sono sulla scala originale dei predittori: `glmnet` standardizza internamente e poi ritrasforma. L'RMSE della coppia migliore è leggermente ottimistico, perché è il più piccolo di `r nrow(enet_cv)` valori: una stima onesta richiede la CV annidata della sezione 8.
+
 ::: {.callout-warning .pitfall}
 ## Errori comuni
 

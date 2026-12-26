@@ -400,6 +400,7 @@ round(setNames(accuracy, paste(1:4, "PC")), 3)
 ```
 
 The number of components is a tuning parameter like any other, chosen by cross-validation. Note that it answers a different question from the scree plot: not "how much variance is kept?" but "how well can we *predict* the species?". A component with little variance can still be useful for prediction, and the first one is not necessarily the most useful.
+
 ::: {.callout-note .deeper collapse="true"}
 ## Going deeper: PCA via the singular value decomposition
 

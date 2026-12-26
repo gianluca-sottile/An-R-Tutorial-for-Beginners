@@ -418,6 +418,7 @@ ggplot(xgb_cv, aes(learning_rate, roc_auc, colour = factor(max_depth))) +
   labs(x = "Tasso di apprendimento (scala log)", y = "AUC in convalida incrociata",
        colour = "Profondità")
 ```
+
 ::: {.callout-tip .read-output}
 ## Come leggere questo output
 
@@ -439,6 +440,7 @@ table(predicted = ifelse(xgb_prob > 0.5, "yes", "no"),
 ```
 
 Confronta questi numeri con quelli della regressione logistica ([lezione 44](44-ml-workflow.qmd)), dell'albero ([lezione 45](45-decision-trees.qmd)) e della foresta ([lezione 46](46-random-forests.qmd)). Su un piccolo insieme di dati con pochi predittori forti come questo, le differenze tra modelli flessibili sono di solito piccole; un confronto equo sugli stessi ricampionamenti è l'argomento della [lezione 49](49-model-comparison.qmd).
+
 ::: {.callout-note collapse="true" icon="false"}
 ## Riquadro: ottimizzare più in fretta
 

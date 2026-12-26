@@ -310,6 +310,7 @@ format:
       light: [cosmo, assets/theme-light.scss]
       dark: [cosmo, assets/theme-dark.scss]
     css: assets/custom.css
+    include-in-header: assets/icons.html
     include-after-body: assets/lang-switch.html
     toc: true
     toc-depth: 3

@@ -266,6 +266,7 @@ ggplot(calib, aes(predicted, observed)) +
   labs(x = "Mean predicted P(survival) in the bin",
        y = "Observed proportion of survivors", size = "Passengers")
 ```
+
 ::: {.callout-tip .read-output}
 ## How to read this output
 

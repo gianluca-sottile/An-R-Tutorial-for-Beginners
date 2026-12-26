@@ -398,6 +398,7 @@ round(setNames(accuracy, paste(1:4, "PC")), 3)
 ```
 
 Il numero di componenti è un parametro da ottimizzare come gli altri, scelto con la convalida incrociata. Nota che risponde a una domanda diversa dallo scree plot: non "quanta varianza si conserva?" ma "quanto bene *prevediamo* la specie?". Una componente con poca varianza può comunque essere utile per la previsione, e la prima non è necessariamente la più utile.
+
 ::: {.callout-note .deeper collapse="true"}
 ## Per approfondire: la PCA tramite decomposizione ai valori singolari
 

@@ -505,6 +505,7 @@ c(umap_features = mean(pred_umap == peng_test$species),
 Sul test set il classificatore che usa le variabili UMAP ha un'accuratezza di `r round(mean(pred_umap == peng_test$species), 3)`, contro `r round(mean(pred_raw == peng_test$species), 3)` sulle variabili originali. Con sole quattro variabili informative c'è poco da guadagnare da UMAP; può aiutare di più con molte variabili rumorose. Se aiuti o meno va verificato su dati esclusi dall'addestramento, idealmente con la convalida incrociata, e le impostazioni di UMAP vanno ottimizzate come qualsiasi altro iperparametro.
 
 Per salvare su disco un modello UMAP usa `uwot::save_uwot()` e `uwot::load_uwot()`, non `saveRDS()`: con `ret_model = TRUE` contiene un indice memorizzato fuori da R.
+
 ::: {.callout-warning .pitfall}
 ## Errori comuni
 

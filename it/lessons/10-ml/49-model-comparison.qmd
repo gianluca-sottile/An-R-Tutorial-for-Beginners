@@ -266,6 +266,7 @@ ggplot(calib, aes(predicted, observed)) +
   labs(x = "P(sopravvivenza) prevista media nella classe",
        y = "Proporzione osservata di sopravvissuti", size = "Passeggeri")
 ```
+
 ::: {.callout-tip .read-output}
 ## Come leggere questo output
 
