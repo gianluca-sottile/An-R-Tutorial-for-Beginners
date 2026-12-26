@@ -1,7 +1,7 @@
 ---
 title: "Comparing and choosing models"
 subtitle: "Five models, the same resamples, one honest final test"
-description: "Compare logistic regression, a decision tree, a random forest, boosted trees and an SVM on identical cross-validation folds with workflowsets; choose a model by performance, simplicity, interpretability and calibration; evaluate the winner once on the test set; explain it with permutation importance; and think about responsible use."
+description: "Compare logistic regression, a decision tree, a random forest, boosted trees and an SVM on identical cross-validation folds with caret; choose a model by performance, simplicity, interpretability and calibration; evaluate the winner once on the test set; explain it with permutation importance; and think about responsible use."
 ---
 
 ::: {.lesson-meta}
@@ -13,10 +13,10 @@ description: "Compare logistic regression, a decision tree, a random forest, boo
 
 By the end of this lesson you will be able to:
 
-- compare several models **fairly**, on the same resamples and with the same metrics, using `workflow_set()` and `workflow_map()`;
-- read `autoplot()` and `rank_results()` output and judge whether differences are larger than their uncertainty;
+- compare several models **fairly**, on the same resamples and with the same metrics, using `caret::train()`;
+- read the output of `resamples()` and `diff()`, and judge whether differences are larger than their uncertainty;
 - choose a model using **performance, simplicity, interpretability and calibration**, and draw a **calibration plot**;
-- finalise the chosen workflow and evaluate it **exactly once** on the test set with `last_fit()`;
+- evaluate the chosen model **exactly once** on the test set;
 - compute **permutation importance** for any model, and list the main questions of responsible use.
 :::
 
@@ -28,11 +28,9 @@ source(here::here("_common.R"))
 
 ```{r}
 #| label: packages
-library(tidymodels)   # includes workflowsets
-library(rpart)        # engine: decision tree
-library(ranger)       # engine: random forest
-library(xgboost)      # engine: boosted trees
-library(kernlab)      # engine: SVM
+library(caret)     # one interface to many models; also loads ggplot2
+# caret calls rpart, ranger, xgboost and kernlab: they must be installed
+
 ```
 
 ## 1. Why compare models systematically?
@@ -41,7 +39,7 @@ In the last five lessons we fitted five kinds of model to the Titanic data. Whic
 
 - **Different conditions.** If two models were evaluated with different folds, different metrics or different preprocessing, their numbers are not comparable.
 - **Noise.** Cross-validated estimates have a standard error. A difference of 0.005 in AUC may be pure chance.
-- **The test set.** Each lesson called `last_fit()` once — fine for teaching, but if we now choose the model with the best *test* score, the test set has become part of the selection, and its score is optimistic.
+- **The test set.** Each lesson looked at the test set once — fine for teaching, but if we now choose the model with the best *test* score, the test set has become part of the selection, and its score is optimistic.
 
 There is also no universally best method (this is sometimes called the *no free lunch* principle): which model works best depends on the data. The honest procedure is:
 
@@ -55,174 +53,156 @@ Exactly as in [the ML workflow lesson](44-ml-workflow.qmd):
 
 ```{r}
 #| label: titanic-data
-titanic <- readr::read_csv(data_path("titanic_data.csv"),
-                           na = c("", "NA", "?"), show_col_types = FALSE) |>
-  select(survived, pclass, sex, age, sibsp, parch, fare, embarked) |>
-  mutate(
-    survived = factor(survived, levels = c(1, 0), labels = c("yes", "no")),
-    pclass   = factor(pclass, levels = 1:3, labels = c("1st", "2nd", "3rd")),
-    sex      = factor(sex),
-    embarked = factor(embarked)
-  )
+source(here::here("R", "ml_helpers.R"))     # the functions of lesson 44
+titanic <- read_titanic(data_path("titanic_data.csv"))
 
 set.seed(2026)
-titanic_split <- initial_split(titanic, prop = 0.75, strata = survived)
-titanic_train <- training(titanic_split)
-titanic_test  <- testing(titanic_split)
+in_train <- stratified_split(titanic$survived, prop = 0.75)
+titanic_train <- titanic[in_train, ]
+titanic_test  <- titanic[-in_train, ]
 set.seed(2026)
-titanic_folds <- vfold_cv(titanic_train, v = 5, strata = survived)
-titanic_metrics <- metric_set(roc_auc, accuracy, sensitivity, specificity,
-                              brier_class, mn_log_loss)
+fold <- stratified_folds(titanic_train$survived, v = 5)
+
 ```
 
-### Two recipes
+## 3. caret: one function for every model
 
-Models differ in what preprocessing they need. Logistic regression, SVMs and XGBoost need numeric predictors (dummy variables); SVMs also need normalisation. Trees and forests work directly with factors.
-
-```{r}
-#| label: recipes
-dummy_rec <- recipe(survived ~ ., data = titanic_train) |>
-  step_impute_median(all_numeric_predictors()) |>
-  step_impute_mode(all_nominal_predictors()) |>
-  step_log(fare, offset = 1) |>
-  step_dummy(all_nominal_predictors()) |>
-  step_normalize(all_numeric_predictors())
-
-basic_rec <- recipe(survived ~ ., data = titanic_train) |>
-  step_impute_median(all_numeric_predictors()) |>
-  step_impute_mode(all_nominal_predictors())
-```
-
-`dummy_rec` is the recipe of lesson 44; `basic_rec` the one used for trees and forests in lessons 45 and 46. Normalising is harmless for boosted trees, so they can share `dummy_rec`.
-
-### Five model specifications
+In lessons 44–48 we wrote one `fit_...()` function per model and passed it to our own cross-validation loop. The package **caret** does the same with a single function, `train()`. Now that you know what is inside, you can use it without taking it on trust. It needs three pieces of information: *how to resample*, *how to measure* and *which model with which grid*.
 
 ```{r}
-#| label: specs
-lr_spec <- logistic_reg() |>
-  set_engine("glm")
-
-tree_spec <- decision_tree(cost_complexity = tune(), tree_depth = tune(),
-                           min_n = 10) |>
-  set_engine("rpart")
-
-rf_spec <- rand_forest(mtry = tune(), min_n = tune(), trees = 500) |>
-  set_engine("ranger")
-
-xgb_spec <- boost_tree(trees = tune(), tree_depth = tune(),
-                       learn_rate = tune()) |>
-  set_engine("xgboost")
-
-svm_spec <- svm_rbf(cost = tune(), rbf_sigma = tune()) |>
-  set_engine("kernlab")
-
-all_specs <- list(lr_spec, tree_spec, rf_spec, xgb_spec, svm_spec)
-all_specs <- lapply(all_specs, \(s) set_mode(s, "classification"))
-names(all_specs) <- c("logistic", "tree", "forest", "boost", "svm")
-```
-
-The specifications are those of the previous lessons, slightly simplified (500 trees for the forest; for boosting we tune the number of trees directly instead of using early stopping).
-
-## 3. A workflow set
-
-A **workflow set** holds many workflows — combinations of a preprocessor and a model — in one table. `workflow_set(preproc, models)` crosses every preprocessor with every model; since our two recipes go with different models, we build two sets and stack them:
-
-```{r}
-#| label: workflow-set
-dummy_set <- workflow_set(
-  preproc = list(dummy = dummy_rec),
-  models = all_specs[c("logistic", "boost", "svm")]
+#| label: control
+our_metrics <- function(data, lev = NULL, model = NULL) {
+  class_metrics(data$obs, data$yes)
+}
+ctrl <- trainControl(
+  method = "cv", number = 5,
+  index    = lapply(1:5, \(k) which(fold != k)),   # rows to learn from
+  indexOut = lapply(1:5, \(k) which(fold == k)),   # rows to predict
+  classProbs = TRUE,                  # we need probabilities
+  summaryFunction = our_metrics,      # the metrics of lesson 44
+  savePredictions = "final"           # keep the out-of-fold predictions
 )
-basic_set <- workflow_set(
-  preproc = list(basic = basic_rec),
-  models = all_specs[c("tree", "forest")]
-)
-all_wf <- bind_rows(dummy_set, basic_set)
-all_wf
 ```
 
-Each row has an identifier `wflow_id` made of the preprocessor and model names (`dummy_logistic`, `basic_forest`, …). The `result` column is still empty.
-
-### Tune everything on the same folds
-
-`workflow_map()` applies one tuning function to every workflow in the set:
+- `index` and `indexOut` pass **our folds**, the same for every model. If you leave them out, caret draws new folds at each call, and the comparison is no longer paired unless you repeat the same seed.
+- `summaryFunction` accepts any function of the observed (`obs`) and predicted (`yes` = probability of "yes") values.
 
 ```{r}
-#| label: workflow-map
-all_res <- all_wf |>
-  workflow_map(
-    "tune_grid",
-    resamples = titanic_folds,
-    grid = 10,
-    metrics = titanic_metrics,
-    seed = 123,
-    control = control_grid(save_pred = TRUE, save_workflow = TRUE),
-    verbose = TRUE
-  )
-all_res
+#| label: fit-one
+fit_caret <- function(method, ...) {
+  set.seed(49)
+  train(survived ~ pclass + sex + age + sibsp + parch + log1p(fare) + embarked,
+        data = titanic_train, method = method,
+        preProcess = c("medianImpute", "center", "scale"),
+        na.action = na.pass,
+        metric = "roc_auc", trControl = ctrl, ...)
+}
+m_logistic <- fit_caret("glm", family = binomial)
+m_logistic
 ```
 
-- `grid = 10` asks `tune_grid()` to build a space-filling grid of 10 candidate combinations for each model. `mtry`, whose range depends on the number of predictors, is finalised automatically from the data.
-- The logistic regression has no tuning parameters; `workflow_map()` then simply runs `fit_resamples()` for it.
-- `seed = 123` sets the same random seed before each workflow, so the results are reproducible.
-- `save_pred = TRUE` keeps the out-of-fold predictions (needed for the calibration plot); `save_workflow = TRUE` keeps the workflow inside the results.
+`preProcess` lists what must be learned from the data: medians, means and standard deviations. caret estimates them **inside each fold**, so there is no leakage. `na.action = na.pass` lets the missing values reach that step.
 
-In total about 4 × 10 × 5 + 5 = 205 models are fitted; on a laptop this takes a few minutes, mostly for the forests and the SVMs.
+### Does it agree with our own code?
+
+Never trust a black box you can check. The cross-validation of lesson 44, once more:
+
+```{r}
+#| label: check
+fit_logistic <- function(train, test) {
+  fill <- learn_fill(train)
+  model <- glm(survived ~ pclass + sex + age + sibsp + parch +
+                 log1p(fare) + embarked,
+               family = binomial, data = fill_na(train, fill))
+  predict(model, newdata = fill_na(test, fill), type = "response")
+}
+by_hand <- cv_scores(titanic_train$survived,
+                     cv_predict(titanic_train, fold, fit_logistic), fold)
+c(by_hand = mean(by_hand[, "roc_auc"]), caret = m_logistic$results$roc_auc)
+```
+
+Same folds, same steps, same number.
+
+### Five models
+
+To change model we change the name of the method and its grid. The names of the tuning parameters are those of the original packages, plus a few of caret's own (`modelLookup("ranger")` lists them).
+
+```{r}
+#| label: five-models
+models <- list(
+  logistic = m_logistic,
+  tree = fit_caret("rpart",
+                   tuneGrid = data.frame(cp = c(0, 0.001, 0.003, 0.01, 0.03))),
+  forest = fit_caret("ranger", num.trees = 500,
+                     tuneGrid = expand.grid(mtry = c(2, 4, 6),
+                                            splitrule = "gini",
+                                            min.node.size = c(2, 16, 30))),
+  boost = fit_caret("xgbTree", verbosity = 0,
+                    tuneGrid = expand.grid(nrounds = c(50, 150, 300),
+                                           max_depth = c(1, 3, 6),
+                                           eta = 0.05, gamma = 0,
+                                           colsample_bytree = 0.7,
+                                           min_child_weight = 5,
+                                           subsample = 0.8)),
+  svm = fit_caret("svmRadial",
+                  tuneGrid = expand.grid(C = c(0.25, 2, 16),
+                                         sigma = c(0.001, 0.01, 0.1, 1)))
+)
+lapply(models, \(m) m$bestTune)
+```
+
+Two differences from the previous lessons. With a formula, caret turns factors into dummy variables for **every** model, also for trees and forests; and for boosting we tune `nrounds` directly, because `train()` has no early stopping. So these numbers are close to those of lessons 45–48, but not identical.
 
 ## 4. Reading the comparison
 
+`resamples()` collects the results of the best configuration of each model, fold by fold:
+
 ```{r}
-#| label: fig-autoplot
-#| fig-cap: "Cross-validated ROC AUC of the best configuration of each model, with error bars. Models are ranked from best (left) to worst."
-autoplot(all_res, rank_metric = "roc_auc", metric = "roc_auc",
-         select_best = TRUE) +
-  geom_text(aes(y = mean - 0.02, label = wflow_id), angle = 90, hjust = 1) +
-  expand_limits(y = 0.65) +
-  scale_x_continuous(expand = expansion(add = 0.5)) +
-  theme(legend.position = "none")
+#| label: resamples
+rs <- resamples(models)
+fold_auc <- as.matrix(rs, metric = "roc_auc")
+round(fold_auc, 3)
+ranked <- data.frame(model = colnames(fold_auc),
+                     roc_auc = colMeans(fold_auc),
+                     std_err = apply(fold_auc, 2, sd) / sqrt(5),
+                     brier = colMeans(as.matrix(rs, metric = "brier")),
+                     row.names = NULL)
+ranked <- ranked[order(-ranked$roc_auc), ]
+ranked
 ```
 
 ```{r}
-#| label: rank-results
-ranked <- rank_results(all_res, rank_metric = "roc_auc",
-                       select_best = TRUE) |>
-  filter(.metric %in% c("roc_auc", "brier_class")) |>
-  select(wflow_id, .metric, mean, std_err, rank) |>
-  tidyr::pivot_wider(names_from = .metric,
-                     values_from = c(mean, std_err)) |>
-  arrange(rank)
-ranked
+#| label: fig-compare
+#| fig-cap: "Cross-validated AUC of the five models. Grey lines join the results of the same fold; orange points are the means. The lines run almost parallel: some folds are harder than others for every model."
+long <- data.frame(auc = as.vector(fold_auc),
+                   fold = rep(1:5, times = ncol(fold_auc)),
+                   model = factor(rep(colnames(fold_auc), each = 5),
+                                  levels = ranked$model))
+ggplot(long, aes(model, auc)) +
+  geom_line(aes(group = fold), colour = "grey60") +
+  geom_point(colour = "grey50") +
+  stat_summary(fun = mean, geom = "point", colour = "#D55E00", size = 4) +
+  labs(x = NULL, y = "AUC in the held-out fold")
 ```
 
 ::: {.callout-tip .read-output}
 ## How to read this output
 
-- `select_best = TRUE` keeps, for each workflow, only its **best** tuning configuration; `rank` orders the workflows by mean ROC AUC.
-- The error bars in the plot (and `std_err` in the table) show the uncertainty of each estimate. Typically on these data the flexible models and the logistic regression are **within one or two standard errors** of each other; the single tree is often a little behind.
-- Look at the Brier score as well: a model can rank passengers well (high AUC) but give less accurate probabilities (higher Brier).
-- The best workflow here is `r ranked$wflow_id[1]` with a mean AUC of `r round(ranked$mean_roc_auc[1], 3)` (standard error `r round(ranked$std_err_roc_auc[1], 3)`).
+- The best mean AUC is that of **`r ranked$model[1]`**, `r round(ranked$roc_auc[1], 3)` (standard error `r round(ranked$std_err[1], 3)`); the last is `r ranked$model[5]` with `r round(ranked$roc_auc[5], 3)`.
+- All five lie within about two standard errors. The choice of the *algorithm* matters less here than one might expect.
+- Look at the Brier score as well: the SVM ranks passengers better than the single tree, but its probabilities are the least accurate of all.
 :::
 
 ### Are the differences real?
 
-Because all models used the **same folds**, we can compare them fold by fold: if one model beats another on every fold, that is more convincing than a difference of averages.
+Because all models used the **same folds**, we compare them fold by fold, like a paired t-test. `diff()` does it for every pair:
 
 ```{r}
-#| label: fold-auc
-fold_auc <- function(wflow) {
-  res <- extract_workflow_set_result(all_res, wflow)
-  best <- select_best(res, metric = "roc_auc")
-  collect_metrics(res, summarize = FALSE) |>
-    filter(.metric == "roc_auc", .config == best$.config) |>
-    transmute(fold = id, wflow_id = wflow, auc = .estimate)
-}
-per_fold <- purrr::map(all_res$wflow_id, fold_auc) |>
-  purrr::list_rbind() |>
-  tidyr::pivot_wider(names_from = wflow_id, values_from = auc)
-per_fold
+#| label: paired
+summary(diff(rs, metric = "roc_auc"))
 ```
 
-Each row is a fold, each column a model. If the columns go up and down **together**, the folds differ in difficulty and the models track each other; the differences between columns within a row are what matter. (A formal analysis of such paired results is possible, e.g. with the `tidyposterior` package; here we keep to the visual comparison.)
+Above the diagonal are the mean differences in AUC (row minus column), below it the p-values, with Bonferroni's correction for the 10 comparisons. **Read these p-values with caution**: the test treats the five folds as independent, but their training sets overlap, so it is too optimistic; and with only 5 folds it also has little power. Large p-values do not show that two models are equivalent.
 
 ## 5. Choosing a model
 
@@ -240,37 +220,35 @@ A sensible rule, analogous to the 1-SE rule of [the decision-tree lesson](45-dec
 
 ```{r}
 #| label: choose
-simplicity <- c(dummy_logistic = 1, basic_tree = 2, basic_forest = 3,
-                dummy_svm = 4, dummy_boost = 5)
-best <- ranked |> slice_min(rank, n = 1)
-
-candidates <- ranked |>
-  filter(mean_roc_auc >= best$mean_roc_auc - best$std_err_roc_auc) |>
-  mutate(simplicity = unname(simplicity[wflow_id])) |>
-  arrange(simplicity)
+simplicity <- c(logistic = 1, tree = 2, forest = 3, svm = 4, boost = 5)
+best <- ranked[1, ]
+candidates <- subset(ranked, roc_auc >= best$roc_auc - best$std_err)
+candidates$simplicity <- simplicity[candidates$model]
+candidates <- candidates[order(candidates$simplicity), ]
 candidates
-chosen_id <- candidates$wflow_id[1]
-chosen_id
+chosen <- candidates$model[1]
+chosen
 ```
 
-With this rule the chosen workflow is **`r chosen_id`**. The ranking of "simplicity" is a judgement call, and you may disagree with ours; the important thing is to **decide the rule before looking at the test set**.
+With this rule the chosen model is **`r chosen`**. The ranking of "simplicity" is a judgement call, and you may disagree with ours; the important thing is to **decide the rule before looking at the test set**.
 
 ### Calibration
 
-A model is **well calibrated** if, among the passengers to whom it gives a survival probability of about 0.7, about 70% actually survived. We check this with the out-of-fold predictions saved during tuning: group the predictions into bins, and compare the average predicted probability with the observed proportion of survivors in each bin.
+A model is **well calibrated** if, among the passengers to whom it gives a survival probability of about 0.7, about 70% actually survived. We check this with the out-of-fold predictions saved by caret (`$pred`): group the predictions into bins, and compare the average predicted probability with the observed proportion of survivors in each bin.
 
 ```{r}
 #| label: calibration-data
-cv_preds <- collect_predictions(all_res, select_best = TRUE,
-                                metric = "roc_auc")
+cv_preds <- do.call(rbind, lapply(names(models), \(m) {
+  data.frame(model = m, prob = models[[m]]$pred$yes,
+             survived = models[[m]]$pred$obs == "yes")
+}))
+cv_preds$bin <- cut(cv_preds$prob, breaks = seq(0, 1, by = 0.1),
+                    include.lowest = TRUE)
+calib <- aggregate(cbind(predicted = prob, observed = survived) ~ model + bin,
+                   data = cv_preds, FUN = mean)
+calib$n <- aggregate(prob ~ model + bin, data = cv_preds, FUN = length)$prob
+calib$model <- factor(calib$model, levels = names(models))
 
-calib <- cv_preds |>
-  mutate(bin = cut(.pred_yes, breaks = seq(0, 1, by = 0.1),
-                   include.lowest = TRUE)) |>
-  summarise(predicted = mean(.pred_yes),
-            observed = mean(survived == "yes"),
-            n = n(),
-            .by = c(wflow_id, bin))
 ```
 
 ```{r}
@@ -282,20 +260,12 @@ ggplot(calib, aes(predicted, observed)) +
   geom_abline(linetype = "dashed", colour = "grey50") +
   geom_line(colour = "#0072B2") +
   geom_point(aes(size = n), colour = "#0072B2") +
-  facet_wrap(~ wflow_id) +
+  facet_wrap(~ model) +
   coord_equal(xlim = c(0, 1), ylim = c(0, 1)) +
+  scale_x_continuous(breaks = c(0, 0.5, 1)) +
   labs(x = "Mean predicted P(survival) in the bin",
        y = "Observed proportion of survivors", size = "Passengers")
 ```
-
-```{r}
-#| label: cv-brier
-cv_preds |>
-  group_by(wflow_id) |>
-  brier_class(truth = survived, .pred_yes) |>
-  arrange(.estimate)
-```
-
 ::: {.callout-tip .read-output}
 ## How to read this output
 
@@ -305,60 +275,54 @@ cv_preds |>
 - The Brier score summarises calibration and discrimination together; lower is better.
 :::
 
-If a model ranks well but is poorly calibrated, its probabilities can be recalibrated (the `probably` package provides tools for this), but the recalibration must itself be estimated on training data only.
+If a model ranks well but is poorly calibrated, its probabilities can be recalibrated (e.g. with a logistic regression on the predicted log-odds, the idea of Platt scaling), but the recalibration must itself be estimated on training data only.
 
 ## 6. The final test — exactly once
 
-We now finalise the chosen workflow with its best tuning parameters, fit it on the whole training set and evaluate it on the test set:
+`train()` has already refitted the best configuration of each model on the whole training set. We evaluate the chosen one, and only that, on the test set:
 
 ```{r}
-#| label: final-fit
-chosen_params <- all_res |>
-  extract_workflow_set_result(chosen_id) |>
-  select_best(metric = "roc_auc")
-
-final_wf <- all_res |>
-  extract_workflow(chosen_id) |>
-  finalize_workflow(chosen_params)
-
-final_fit <- last_fit(final_wf, split = titanic_split,
-                      metrics = titanic_metrics)
-collect_metrics(final_fit)
+#| label: final-test
+final_model <- models[[chosen]]
+predict_yes <- function(data) {
+  predict(final_model, newdata = data, type = "prob",
+          na.action = na.pass)$yes
+}
+test_prob <- predict_yes(titanic_test)
+test_metrics <- class_metrics(titanic_test$survived, test_prob)
+round(test_metrics, 3)
 ```
 
 ```{r}
 #| label: cv-vs-test
-cv_auc <- ranked$mean_roc_auc[ranked$wflow_id == chosen_id]
-test_auc <- collect_metrics(final_fit) |>
-  filter(.metric == "roc_auc") |>
-  pull(.estimate)
-c(cv = cv_auc, test = test_auc)
+#| include: false
+cv_auc <- ranked$roc_auc[ranked$model == chosen]
+test_auc <- test_metrics["roc_auc"]
 ```
 
-The cross-validated AUC of the chosen model was `r round(cv_auc, 3)`; on the test set it is `r round(test_auc, 3)`. The two should be close (the test set has only `r nrow(titanic_test)` passengers, so a difference of a few hundredths is within the noise). This test value is what we report. If it were much worse, we would have learned something important — but we must **not** now go back, pick another model and test again: the test set would no longer be independent of our choices.
+The cross-validated AUC of the chosen model was `r round(cv_auc, 3)`; on the test set it is `r round(test_auc, 3)`. A somewhat lower value is not surprising: the test set has only `r nrow(titanic_test)` passengers, so its AUC has a standard error of about 0.025, and the CV value of a model chosen among several is slightly optimistic. This test value is what we report. We must **not** now go back, pick another model and test again: the test set would no longer be independent of our choices.
 
 ```{r}
 #| label: fig-final-roc
 #| fig-cap: "ROC curve of the chosen model on the test set."
-collect_predictions(final_fit) |>
-  roc_curve(truth = survived, .pred_yes) |>
-  autoplot()
+ggplot(roc_points(titanic_test$survived, test_prob),
+       aes(1 - specificity, sensitivity)) +
+  geom_abline(linetype = "dashed", colour = "grey50") +
+  geom_path(linewidth = 1) +
+  coord_equal() +
+  labs(x = "1 - specificity", y = "Sensitivity")
 ```
 
 ## 7. Explaining the chosen model: permutation importance
 
-**Permutation importance** works for *any* model, because it only needs predictions: shuffle one predictor in a data set, predict again, and measure how much the performance drops. We compute it on the test set, for the original seven variables (not the dummy columns), using the fitted workflow so that the recipe is applied automatically.
+**Permutation importance** works for *any* model, because it only needs predictions: shuffle one predictor in a data set, predict again, and measure how much the performance drops. We compute it on the test set, for the original seven variables (not the dummy columns), using `predict_yes()`, which repeats the preprocessing automatically.
 
 ```{r}
 #| label: fig-perm-importance
 #| fig-cap: "Permutation importance of the chosen model on the test set: decrease in ROC AUC when each variable is shuffled (20 repetitions)."
-final_model <- extract_workflow(final_fit)
-
 set.seed(2026)
-perm_imp <- permutation_importance(
-  final_model, data = titanic_test, outcome = "survived",
-  prob_col = ".pred_yes", event_level = "first", nsim = 20
-)
+perm_imp <- permutation_importance(predict_yes, data = titanic_test,
+                                   outcome = "survived", nsim = 20)
 
 ggplot(perm_imp, aes(x = importance,
                      y = reorder(variable, importance, FUN = median))) +
@@ -367,11 +331,7 @@ ggplot(perm_imp, aes(x = importance,
   labs(x = "Decrease in ROC AUC when the variable is shuffled", y = NULL)
 ```
 
-`permutation_importance()` is a short helper defined in the course file `_common.R` (open it: it is 20 lines of plain R). For each variable it shuffles the column, predicts again with the whole workflow and records how much the AUC drops.
-
-- `prob_col = ".pred_yes"` is the predicted probability of survival, and `event_level = "first"` matches it: `"yes"` is the first level of `survived`, so the AUC is computed with survival as the event. A mismatch would give importance values with the wrong sign.
-- `nsim = 20` repeats each shuffle 20 times; the boxes show how much the importance varies from one random permutation to another.
-- The package `vip`, often used for this, was archived from CRAN in December 2025; the logic above is exactly what it computes.
+`permutation_importance()` is a short function in `R/ml_helpers.R` (open it: a dozen lines of plain R). For each variable it shuffles the column, predicts again and records how much the AUC drops. It never looks inside the model, so it works for all of them. `nsim = 20` repeats each shuffle 20 times; the boxes show how much the importance varies from one random permutation to another.
 
 Typically `sex` dominates, followed by `pclass` and `age`. As in [lesson 46](46-random-forests.qmd), remember that permutation importance describes **what the model uses**, not causal effects, and that correlated predictors (here `pclass` and `fare`) can share or mask each other's importance.
 
@@ -379,9 +339,9 @@ Typically `sex` dominates, followed by `pclass` and `age`. As in [lesson 46](46-
 
 A model that predicts well is not automatically a model that should be used. Before deploying a classifier, ask:
 
-- **What is it for, and who is affected?** Predicting survival on the Titanic is a historical exercise. The same workflow applied to loans, hiring or medical triage makes decisions about people.
+- **What is it for, and who is affected?** Predicting survival on the Titanic is a historical exercise. The same procedure applied to loans, hiring or medical triage makes decisions about people.
 - **Which variables does it use?** Our model relies heavily on `sex`. That reflects a historical rule ("women and children first"), but in a modern application using a protected characteristic, or a proxy for it, may be unfair or illegal.
-- **Does it work equally well for different groups?** Compute the metrics separately for relevant groups (e.g. `group_by(sex)` before `roc_auc()`); a good overall AUC can hide poor performance for a minority.
+- **Does it work equally well for different groups?** Compute the metrics separately for relevant groups (see Exercise 5); a good overall AUC can hide poor performance for a minority.
 - **Will the future look like the training data?** Models degrade when the population changes (*data drift*). Monitor performance after deployment.
 - **Are the probabilities trustworthy, and is the uncertainty communicated?** Report calibration and confidence in the estimates, not just a single accuracy figure.
 - **Can it be reproduced and audited?** Keep the code, the seeds, the package versions and a short written description of data, intended use and limitations (sometimes called a *model card*).
@@ -389,11 +349,11 @@ A model that predicts well is not automatically a model that should be used. Bef
 ::: {.callout-warning .pitfall}
 ## Common pitfalls
 
-1. **Comparing models evaluated on different resamples or metrics.** Use one set of folds and one `metric_set()` for all candidates.
+1. **Comparing models evaluated on different resamples or metrics.** Use one `trainControl()` with fixed folds for all candidates.
 2. **Choosing the model with the best test score.** The test set is for the final report only; choose on CV results.
-3. **Treating the top of `rank_results()` as a clear winner.** Check the standard errors; differences of about one standard error are not convincing.
+3. **Treating the top of the table as a clear winner.** Check the standard errors; differences of about one standard error are not convincing.
 4. **Ignoring calibration.** A high AUC says nothing about whether probabilities are accurate; use the Brier score and a calibration plot.
-5. **Wrong event level in permutation importance or metrics.** The `pred_wrapper` probability and `event_level` must refer to the same class.
+5. **Wrong event level in permutation importance or metrics.** The predicted probability and the event must refer to the same class: caret's own `twoClassSummary()` takes the *first* level as the event, `glm()` models the second.
 6. **Reading importance as causation**, or deploying a model without asking who is affected and how.
 :::
 
@@ -420,41 +380,32 @@ The model is **over-confident** for those passengers: it predicts high survival 
 ## 10. Exercises
 
 ::: {.exercise}
-[★]{.stars} **Exercise 1 — a different metric.** Re-rank the workflows using the Brier score instead of ROC AUC (`rank_results(all_res, rank_metric = "brier_class", select_best = TRUE)`). Does the ranking change? Why can it?
+[★]{.stars} **Exercise 1 — a different metric.** Rank the models by Brier score instead of AUC. Does the ranking change? Why can it? What should you change in `fit_caret()` if the Brier score were your main criterion?
 
 ::: {.callout-tip collapse="true"}
 ## Solution
 ```r
-rank_results(all_res, rank_metric = "brier_class", select_best = TRUE) |>
-  filter(.metric == "brier_class") |>
-  select(wflow_id, mean, std_err, rank)
+ranked[order(ranked$brier), ]
 ```
-For the Brier score smaller is better, and `rank_results()` takes this into account. The ranking can change because AUC measures only how well the model **ranks** passengers, while the Brier score also rewards **accurate probabilities**: a well-ranking but poorly calibrated model (e.g. the SVM, or a tree with few distinct probabilities) can move down.
+The AUC measures only how well a model **ranks** passengers, while the Brier score also rewards **accurate probabilities**: the tree now overtakes the logistic regression, and the SVM is clearly last. To *tune* by Brier score use `metric = "brier", maximize = FALSE`: without the second argument caret would choose the *largest* value, i.e. the worst model.
 :::
 :::
-
 ::: {.exercise}
-[★★]{.stars} **Exercise 2 — add a sixth model.** Add a penalised logistic regression, `logistic_reg(penalty = tune(), mixture = 1) |> set_engine("glmnet")`, to the set with `dummy_rec` (see [lesson 43](../09-regression/43-penalized-regression.qmd)), and rerun the comparison. Does the lasso improve on ordinary logistic regression?
+[★★]{.stars} **Exercise 2 — add a sixth model.** Add a lasso logistic regression (`method = "glmnet"`, tuning parameters `alpha` and `lambda`; see [lesson 43](../09-regression/43-penalized-regression.qmd)). Does it improve on ordinary logistic regression?
 
 ::: {.callout-tip collapse="true"}
 ## Solution
 ```r
-lasso_spec <- logistic_reg(penalty = tune(), mixture = 1) |>
-  set_engine("glmnet")
-lasso_set <- workflow_set(preproc = list(dummy = dummy_rec),
-                          models = list(lasso = lasso_spec))
-lasso_res <- lasso_set |>
-  workflow_map("tune_grid", resamples = titanic_folds, grid = 10,
-               metrics = titanic_metrics, seed = 123)
-bind_rows(all_res, lasso_res) |>
-  rank_results(rank_metric = "roc_auc", select_best = TRUE) |>
-  filter(.metric == "roc_auc") |>
-  select(wflow_id, mean, std_err, rank)
+m_lasso <- fit_caret("glmnet", family = "binomial",
+                     tuneGrid = expand.grid(alpha = 1,
+                                            lambda = 10^seq(-4, -1, by = 0.5)))
+m_lasso$bestTune
+summary(resamples(list(logistic = m_logistic, lasso = m_lasso)),
+        metric = "roc_auc")
 ```
-With only about ten dummy-coded predictors and around a thousand training passengers, there is little to gain from shrinkage: the lasso is usually within a small fraction of a standard error of ordinary logistic regression. Penalisation helps most when there are many predictors relative to the number of observations. (`glmnet` must be installed.)
+With 9 columns and almost a thousand training passengers there is little to gain from shrinkage: the difference is a small fraction of a standard error. Penalisation helps most when there are many predictors relative to the number of observations.
 :::
 :::
-
 ::: {.exercise}
 [★★]{.stars} **Exercise 3 — interpret a calibration table.** For one model, the calibration bins give: predicted 0.15 / observed 0.10; predicted 0.45 / observed 0.47; predicted 0.85 / observed 0.70 (60 passengers in the last bin). Describe the model's calibration in two sentences. What would you check before drawing conclusions?
 
@@ -465,27 +416,27 @@ The model is well calibrated in the middle range, slightly overestimates surviva
 :::
 
 ::: {.exercise}
-[★★]{.stars} **Exercise 4 — debug the procedure.** A colleague tunes the five models with CV, then runs `last_fit()` on all five, and reports the model with the highest test AUC, together with that AUC, as "the expected performance on new passengers". What is wrong, and what should they do instead?
+[★★]{.stars} **Exercise 4 — debug the procedure.** A colleague tunes the five models with CV, then predicts the test set with all five, and reports the model with the highest test AUC, together with that AUC, as "the expected performance on new passengers". What is wrong, and what should they do instead?
 
 ::: {.callout-tip collapse="true"}
 ## Solution
-The test set has been used to **select** the model, so the reported AUC is the maximum of five noisy estimates and is optimistic (a winner's-curse effect). They should choose the model on the cross-validated results of the training set (performance plus the other criteria), then run `last_fit()` **only for the chosen model** and report that single test score.
+The test set has been used to **select** the model, so the reported AUC is the maximum of five noisy estimates and is optimistic (a winner's-curse effect). They should choose the model on the cross-validated results of the training set (performance plus the other criteria), then predict the test set **only with the chosen model** and report that single test score.
 :::
 :::
 
 ::: {.exercise}
-[★★★]{.stars} **Exercise 5 — performance by group.** Using `collect_predictions(final_fit)`, compute the ROC AUC, sensitivity and specificity of the final model separately for men and women (hint: the predictions do not contain `sex`; join them with the test set by row using `.row`, or use `augment(final_fit)`). What do you find, and why does it matter?
+[★★★]{.stars} **Exercise 5 — performance by group.** Compute the AUC, sensitivity and specificity of the final model separately for men and women in the test set. What do you find, and why does it matter?
 
 ::: {.callout-tip collapse="true"}
 ## Solution
 ```r
-test_pred <- augment(final_fit)          # test set + predictions
-group_metrics <- metric_set(roc_auc, sensitivity, specificity)
-test_pred |>
-  group_by(sex) |>
-  group_metrics(truth = survived, estimate = .pred_class, .pred_yes)
+sapply(levels(titanic_test$sex), \(s) {
+  i <- titanic_test$sex == s
+  class_metrics(titanic_test$survived[i], test_prob[i])
+}) |> round(2)
 ```
-Within each sex the AUC is lower than overall, because much of the overall discrimination comes from separating women from men; within a group the model must rely on class and age. Sensitivity and specificity typically differ a lot between groups: the model predicts survival for most women and death for most men, so sensitivity is high for women and very low for men. In a real application such differences in error rates between groups would need to be reported and discussed.
+
+Two groups, two very different models. Among women the forest separates survivors well (AUC about 0.89), because class matters a lot for them. Among men it is much worse (about 0.67), and it finds only 17% of the men who survived: it predicts death for almost every man. The overall accuracy is 0.81 in **both** groups and hides all this. In a real application such differences in error rates would need to be reported and discussed.
 :::
 :::
 
@@ -493,14 +444,12 @@ Within each sex the AUC is lower than overall, because much of the overall discr
 
 | Idea / function | What it does |
 |---|---|
-| `workflow_set(preproc, models)` | All combinations of preprocessors and models; stack sets with `bind_rows()` |
-| `workflow_map("tune_grid", resamples, grid, metrics, seed)` | Tune every workflow on the same resamples |
-| `autoplot(res, rank_metric, metric, select_best = TRUE)` | Compare the best configuration of each model |
-| `rank_results(res, rank_metric, select_best = TRUE)` | Ranked table with means and standard errors |
-| `collect_predictions(res, select_best = TRUE, metric)` | Out-of-fold predictions, e.g. for calibration |
-| `extract_workflow_set_result()`, `extract_workflow()` | Retrieve one workflow's results / workflow |
-| `select_best()`, `finalize_workflow()`, `last_fit()` | Fix parameters, refit on training, test once |
-| `permutation_importance(wf, data, outcome, prob_col)` (course helper) | Model-agnostic permutation importance |
+| `trainControl(index, indexOut, summaryFunction)` | How to resample and what to measure |
+| `train(y ~ ., method, tuneGrid, preProcess)` | Tune one model and refit it on the whole training set |
+| `resamples(list(...))` | Fold-by-fold results of several models |
+| `summary(diff(rs))` | Paired differences (p-values to be read with caution) |
+| `model$pred` | Out-of-fold predictions, e.g. for calibration |
+| `permutation_importance(predict_yes, data, outcome)` (course helper) | Permutation importance for any model |
 
 - Compare models on the **same resamples** with the **same metrics**; look at standard errors before declaring a winner.
 - Choose by **performance, simplicity, interpretability, calibration and cost** — and fix the rule before looking at the test set.
@@ -510,8 +459,10 @@ Within each sex the AUC is lower than overall, because much of the overall discr
 ::: {.callout-note collapse="true" icon="false"}
 ## Further reading
 
-- Kuhn & Silge, *Tidy Modeling with R*, chapter 15 ("Screening many models") and chapter 11 ("Comparing models with resampling"), <https://www.tmwr.org>
-- `workflowsets` documentation, <https://workflowsets.tidymodels.org>
+- Kuhn, *The caret Package*, <https://topepo.github.io/caret/>
+- Kuhn & Johnson, *Applied Predictive Modeling*, Springer, 2013
+- Kuhn & Silge, *Tidy Modeling with R*, <https://www.tmwr.org>
+
 - Molnar, *Interpretable Machine Learning*, <https://christophm.github.io/interpretable-ml-book/>
 - Barocas, Hardt & Narayanan, *Fairness and Machine Learning*, <https://fairmlbook.org>
 :::

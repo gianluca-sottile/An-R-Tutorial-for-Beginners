@@ -464,9 +464,11 @@ Come la PCA nella [lezione sulla PCA](50-pca.qmd), UMAP può essere un **passo d
 ```{r}
 #| label: umap-split
 set.seed(2024)
-peng_split <- rsample::initial_split(peng, prop = 0.75, strata = species)
-peng_train <- rsample::training(peng_split)
-peng_test  <- rsample::testing(peng_split)
+# il 75% dei pinguini di ogni specie
+rows <- unlist(lapply(split(seq_len(nrow(peng)), peng$species),
+                      \(i) sample(i, round(0.75 * length(i)))))
+peng_train <- peng[rows, ]
+peng_test  <- peng[-rows, ]
 
 # standardizza con le medie e le DS del training
 train_x <- scale(peng_train[, num_vars])
@@ -502,19 +504,7 @@ c(umap_features = mean(pred_umap == peng_test$species),
 
 Sul test set il classificatore che usa le variabili UMAP ha un'accuratezza di `r round(mean(pred_umap == peng_test$species), 3)`, contro `r round(mean(pred_raw == peng_test$species), 3)` sulle variabili originali. Con sole quattro variabili informative c'è poco da guadagnare da UMAP; può aiutare di più con molte variabili rumorose. Se aiuti o meno va verificato su dati esclusi dall'addestramento, idealmente con la convalida incrociata, e le impostazioni di UMAP vanno ottimizzate come qualsiasi altro iperparametro.
 
-In un workflow tidymodels il pacchetto `embed` fornisce `step_umap()`, che fa la stessa cosa dentro una recipe (stimata sui dati di addestramento di ciascun ricampionamento):
-
-```{r}
-#| label: step-umap
-#| eval: false
-umap_rec <- recipes::recipe(species ~ ., data = peng_train) |>
-  recipes::step_normalize(recipes::all_numeric_predictors()) |>
-  embed::step_umap(recipes::all_numeric_predictors(),
-                   num_comp = 2, neighbors = 15, min_dist = 0.1)
-```
-
-(Questo chunk non viene eseguito qui perché richiede il pacchetto `embed`.) Un modello con `ret_model = TRUE` contiene un indice archiviato al di fuori di R; per salvarlo su disco usa `uwot::save_uwot()` e `uwot::load_uwot()`, non `saveRDS()`.
-
+Per salvare su disco un modello UMAP usa `uwot::save_uwot()` e `uwot::load_uwot()`, non `saveRDS()`: con `ret_model = TRUE` contiene un indice memorizzato fuori da R.
 ::: {.callout-warning .pitfall}
 ## Errori comuni
 
@@ -683,7 +673,7 @@ Sui pinguini, le cui specie sono facili da separare, è probabile che le due med
 | `umap(x, n_neighbors, min_dist)` | mappa UMAP (matrice) |
 | `set.seed()` + `n_sgd_threads = 1` | riproducibilità esatta in `uwot` |
 | `umap(..., ret_model = TRUE)` + `umap_transform()` | stima sui dati di addestramento, colloca nuovi punti senza fuga di informazione |
-| `embed::step_umap()` | UMAP dentro una recipe tidymodels |
+| `uwot::save_uwot()`, `load_uwot()` | Salvare e ricaricare un modello UMAP |
 
 - I metodi lineari non possono **srotolare strutture curve**; t-SNE e UMAP mirano invece a tenere vicini i **vicini**, non a conservare tutte le distanze.
 - Entrambi i metodi sono **stocastici** e sensibili alle loro impostazioni: interpreta solo ciò che è stabile al variare di semi e impostazioni.

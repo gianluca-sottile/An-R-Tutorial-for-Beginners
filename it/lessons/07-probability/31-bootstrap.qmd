@@ -1,7 +1,7 @@
 ---
 title: "Il bootstrap"
 subtitle: "Un campione, molti ricampionamenti: stimare l'incertezza quando non c'è una formula"
-description: "Impara il bootstrap passo per passo in R base: ricampiona i tuoi dati con reinserimento per stimare errori standard e intervalli di confidenza percentili per una media, una mediana e una correlazione, scopri quando il metodo fallisce e conosci rsample::bootstraps() e il legame con il bagging."
+description: "Impara il bootstrap passo per passo in R base: ricampiona i tuoi dati con reinserimento per stimare errori standard e intervalli di confidenza percentili per una media, una mediana e una correlazione, scopri quando il metodo fallisce e conosci il pacchetto boot con i suoi intervalli BCa e il legame con il bagging."
 ---
 
 {{< include ../../../_extensions/r-wasm/live/_knitr.qmd >}}
@@ -31,7 +31,7 @@ source(here::here("_common.R"))
 ```{r}
 #| label: packages
 library(ggplot2)
-library(rsample)
+library(boot)
 ```
 
 ## 1. Il problema: abbiamo un solo campione
@@ -307,25 +307,29 @@ c(bootstrap_ingenuo = naive_se, vero = true_se)
 5. **Troppo pochi ricampioni o nessun seme.** Usa almeno 1.000 ricampioni (di più per gli IC percentili) e `set.seed()` perché i risultati siano riproducibili.
 :::
 
-## 6. Un'alternativa tidy: `rsample::bootstraps()`
+## 6. Il pacchetto `boot`, e un intervallo migliore
 
-Il pacchetto **rsample** di [tidymodels](https://www.tidymodels.org), che useremo per il machine learning, offre lo stesso ricampionamento in forma di data frame. `bootstraps(data, times = B)` restituisce una tabella con una riga per ricampione; ogni riga contiene un oggetto `split`, e `analysis(split)` estrae i dati ricampionati.
+Per il bootstrap bastano tre righe di R base. Il pacchetto **boot**, incluso in R, ti risparmia il ciclo e, soprattutto, calcola intervalli più raffinati. Vuole una funzione con due argomenti: i dati e i **numeri di riga** di un ricampione.
 
 ```{r}
-#| label: rsample-boot
+#| label: boot-package
+cor_fun <- function(data, rows) {
+  cor(data$bill_len[rows], data$bill_dep[rows])
+}
 set.seed(3)
-boots <- bootstraps(gentoo, times = 1000)
-boots
-
-boot_cor_tidy <- vapply(boots$splits, \(s) {
-  d <- analysis(s)
-  cor(d$bill_len, d$bill_dep)
-}, numeric(1))
-
-quantile(boot_cor_tidy, c(0.025, 0.975))
+b_cor <- boot(gentoo, cor_fun, R = 5000)
+b_cor
+ci_cor <- boot.ci(b_cor, type = c("perc", "bca"))
+ci_cor
 ```
 
-`vapply(..., numeric(1))` applica la funzione a ogni split e controlla che ciascun risultato sia un singolo numero (vedi [Iterazione](../03-programming/17-iteration.qmd)). L'intervallo concorda con la nostra versione in R base, a meno del rumore Monte Carlo. Il vantaggio di `rsample` non è il bootstrap in sé — bastano tre righe di R base — ma il fatto che gli stessi oggetti si collegano direttamente agli strumenti di modellazione di [Il flusso di lavoro del machine learning](../10-ml/44-ml-workflow.qmd).
+::: {.callout-tip .read-output}
+## Come leggere questo output
+
+- `original` è la correlazione nel campione, `std. error` il suo ES bootstrap. `bias` è la media dei ricampioni meno il valore originale: qui è minuscolo rispetto all'ES.
+- `Percentile` è l'intervallo che abbiamo costruito a mano (coincide a meno del rumore Monte Carlo).
+- `BCa` (*bias-corrected and accelerated*) sceglie percentili leggermente diversi per correggere distorsione e asimmetria. La distribuzione di una correlazione lontana da 0 è asimmetrica, perché non può superare 1, e l'intervallo BCa è spostato un po' verso sinistra.
+:::
 
 ## 7. Uno sguardo avanti: bootstrap aggregating ("bagging")
 
@@ -518,7 +522,7 @@ I maschi sono in media circa 675 g più pesanti, ed entrambi gli intervalli vann
 | Distribuzione bootstrap | `replicate(B, stat(sample(x, replace = TRUE)))` | Approssimare la distribuzione campionaria |
 | ES bootstrap | `sd(boot)` | Precisione della stima |
 | IC percentile | `quantile(boot, c(0.025, 0.975))` | Intervallo al 95% |
-| Ricampionamento tidy | `rsample::bootstraps(df, times = B)`, `analysis(split)` | La stessa idea in forma di data frame |
+| Pacchetto `boot` | `boot(data, statistic, R)`, `boot.ci(type = "bca")` | Lo stesso ricampionamento, con intervalli migliori |
 
 - Il bootstrap **ricampiona il campione** con reinserimento per imitare l'estrazione di nuovi campioni dalla popolazione.
 - Gli stessi tre passi — ricampiona, calcola, sintetizza — forniscono ES e IC per statistiche **senza formula**.
@@ -530,7 +534,7 @@ I maschi sono in media circa 675 g più pesanti, ed entrambi gli intervalli vann
 ## Per saperne di più
 
 - Çetinkaya-Rundel & Hardin, *Introduction to Modern Statistics* (2e), capitolo sugli intervalli di confidenza bootstrap, <https://openintro-ims.netlify.app>
-- Kuhn & Silge, *Tidy Modeling with R*, capitolo sul ricampionamento, <https://www.tmwr.org>
-- Documentazione di rsample, <https://rsample.tidymodels.org>
+- Davison & Hinkley, *Bootstrap Methods and Their Application*, Cambridge University Press, 1997
+
 - James, Witten, Hastie & Tibshirani, *An Introduction to Statistical Learning* (2e), sezione sul bootstrap, <https://www.statlearning.com>
 :::

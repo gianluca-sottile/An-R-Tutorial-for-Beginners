@@ -1,7 +1,7 @@
 ---
 title: "Foreste casuali (random forest)"
 subtitle: "Molti alberi instabili, mediati, producono un unico previsore stabile"
-description: "Bagging e sottoinsiemi casuali di variabili, errore out-of-bag, ottimizzazione di mtry e min_n con tidymodels e ranger, importanza per permutazione e importanza basata sull'impurità (e le loro distorsioni), grafici di dipendenza parziale."
+description: "Bagging e sottoinsiemi casuali di variabili, errore out-of-bag, ottimizzazione di mtry e della dimensione minima del nodo con ranger, importanza per permutazione e importanza basata sull'impurità (e le loro distorsioni), grafici di dipendenza parziale."
 ---
 
 ::: {.lesson-meta}
@@ -16,7 +16,7 @@ Al termine di questa lezione sarai in grado di:
 - spiegare il **bagging** come media di alberi addestrati su campioni bootstrap, e perché la media riduce la varianza;
 - spiegare come il **sottoinsieme casuale di variabili** (`mtry`) decorrela gli alberi;
 - usare e interpretare correttamente l'errore **out-of-bag (OOB)**;
-- ottimizzare una foresta casuale con `rand_forest()` + `ranger` in tidymodels;
+- stimare e ottimizzare una foresta casuale con `ranger()`;
 - confrontare l'importanza **per permutazione** e quella **basata sull'impurità**, conoscerne le distorsioni, e costruire un grafico di **dipendenza parziale**.
 :::
 
@@ -28,8 +28,9 @@ source(here::here("_common.R"))
 
 ```{r}
 #| label: packages
-library(tidymodels)
-library(ranger)   # motore per le foreste casuali
+library(ranger)   # foreste casuali
+library(ggplot2)
+
 ```
 
 ## 1. Perché una foresta?
@@ -42,24 +43,16 @@ Usiamo la stessa preparazione dei dati del Titanic della [lezione sul flusso di 
 
 ```{r}
 #| label: titanic-data
-titanic <- readr::read_csv(data_path("titanic_data.csv"),
-                           na = c("", "NA", "?"), show_col_types = FALSE) |>
-  select(survived, pclass, sex, age, sibsp, parch, fare, embarked) |>
-  mutate(
-    survived = factor(survived, levels = c(1, 0), labels = c("yes", "no")),
-    pclass   = factor(pclass, levels = 1:3, labels = c("1st", "2nd", "3rd")),
-    sex      = factor(sex),
-    embarked = factor(embarked)
-  )
+source(here::here("R", "ml_helpers.R"))     # le funzioni della lezione 44
+titanic <- read_titanic(data_path("titanic_data.csv"))
 
 set.seed(2026)
-titanic_split <- initial_split(titanic, prop = 0.75, strata = survived)
-titanic_train <- training(titanic_split)
-titanic_test  <- testing(titanic_split)
+in_train <- stratified_split(titanic$survived, prop = 0.75)
+titanic_train <- titanic[in_train, ]
+titanic_test  <- titanic[-in_train, ]
 set.seed(2026)
-titanic_folds <- vfold_cv(titanic_train, v = 5, strata = survived)
-titanic_metrics <- metric_set(roc_auc, accuracy, sensitivity, specificity,
-                              brier_class, mn_log_loss)
+fold <- stratified_folds(titanic_train$survived, v = 5)
+
 ```
 
 ## 2. Bagging: bootstrap + aggregazione
@@ -117,7 +110,7 @@ Se un predittore è molto forte (sul Titanic, `sex`), quasi tutti gli alberi del
 - `mtry` piccolo → gli alberi sono costretti a esplorare altre variabili → **correlazione $\rho$ più bassa**, al prezzo di alberi individuali un po' peggiori.
 - Valori predefiniti comuni: $\lfloor\sqrt p\rfloor$ per la classificazione e $\lfloor p/3 \rfloor$ per la regressione (pacchetto `randomForest`); `ranger` usa $\lfloor\sqrt p\rfloor$ in entrambi i casi. Con i nostri 7 predittori, il valore predefinito per la classificazione è 2.
 
-L'altro principale parametro di regolazione è la **dimensione minima del nodo** (`min_n` in tidymodels, `min.node.size` in ranger): i nodi più piccoli di questa soglia non vengono suddivisi. Valori più grandi producono alberi più piccoli e più lisci. Il **numero di alberi** non è davvero un parametro da ottimizzare: usane "abbastanza" (da qualche centinaio a mille) e verifica che i risultati siano stabili.
+L'altro principale parametro di regolazione è la **dimensione minima del nodo** (`min.node.size`): i nodi più piccoli di questa soglia non vengono suddivisi. Valori più grandi producono alberi più piccoli e più lisci. Il **numero di alberi** non è davvero un parametro da ottimizzare: usane "abbastanza" (da qualche centinaio a mille) e verifica che i risultati siano stabili.
 
 ## 4. Errore out-of-bag (OOB)
 
@@ -133,25 +126,22 @@ c(simulated = mean(1 - in_bag), exact = (1 - 1 / n)^n, limit = exp(-1))
 
 Quindi ogni osservazione è **out-of-bag** per circa un terzo degli alberi. Prevedendo ciascuna osservazione usando solo quegli alberi otteniamo una **previsione OOB** per ogni riga di addestramento, e da queste un **errore OOB** — praticamente gratis, senza un insieme di validazione separato.
 
-Per vederlo, prepariamo i dati di addestramento con una recipe (imputazione dei valori mancanti; le foreste non richiedono variabili dummy né scalatura) e chiamiamo direttamente `ranger()`:
+Per vederlo, riempiamo i valori mancanti come nella lezione 44 (le foreste non richiedono variabili dummy né scalatura) e chiamiamo `ranger()` con un numero crescente di alberi:
 
 ```{r}
-#| label: rf-recipe
-rf_rec <- recipe(survived ~ ., data = titanic_train) |>
-  step_impute_median(all_numeric_predictors()) |>
-  step_impute_mode(all_nominal_predictors())
-
-train_baked <- rf_rec |> prep() |> bake(new_data = NULL)
+#| label: rf-data
+train_filled <- fill_na(titanic_train, learn_fill(titanic_train))
 ```
 
 ```{r}
 #| label: fig-oob
 #| fig-cap: "Brier score OOB di una foresta di probabilità al crescere del numero di alberi. Si stabilizza dopo qualche centinaio di alberi."
-oob_curve <- tibble(trees = c(10, 25, 50, 100, 250, 500, 1000, 2000)) |>
-  mutate(oob_brier = map_dbl(trees, \(b) {
-    ranger(survived ~ ., data = train_baked, num.trees = b,
-           probability = TRUE, seed = 46)$prediction.error
-  }))
+trees <- c(10, 25, 50, 100, 250, 500, 1000, 2000)
+oob_brier <- sapply(trees, \(b) {
+  ranger(survived ~ ., data = train_filled, num.trees = b,
+         probability = TRUE, seed = 46)$prediction.error
+})
+oob_curve <- data.frame(trees, oob_brier)
 
 ggplot(oob_curve, aes(trees, oob_brier)) +
   geom_line(linewidth = 1) +
@@ -160,7 +150,7 @@ ggplot(oob_curve, aes(trees, oob_brier)) +
   labs(x = "Numero di alberi (scala logaritmica)", y = "Brier score OOB")
 ```
 
-Per una foresta di probabilità (`probability = TRUE`, che tidymodels usa per la classificazione) `prediction.error` è il **Brier score** OOB; per una foresta a voto di classe è il tasso di errata classificazione OOB.
+Per una foresta di probabilità (`probability = TRUE`, con cui ogni foglia conserva le proporzioni delle classi invece di un voto) `prediction.error` è il **Brier score** OOB; per una foresta a voto di classe è il tasso di errata classificazione OOB.
 
 ::: {.callout-note collapse="true" icon="false"}
 ## L'errore OOB è una "convalida incrociata non distorta"?
@@ -174,67 +164,63 @@ Non proprio: è una **stima utile ed economica**, spesso vicina a quella della c
 In questo corso ottimizziamo tutti i modelli con **gli stessi fold di convalida incrociata**, così da confrontare equamente le foreste con gli altri modelli; l'OOB è un utile controllo di coerenza.
 :::
 
-## 5. Ottimizzare una foresta con tidymodels
+## 5. Ottimizzare una foresta
+
+Come per l'albero, una funzione che impara da `train` e prevede `test`:
 
 ```{r}
-#| label: rf-spec
-rf_spec <- rand_forest(mtry = tune(), min_n = tune(), trees = 1000) |>
-  set_engine("ranger", importance = "permutation") |>
-  set_mode("classification")
-
-rf_wf <- workflow() |>
-  add_recipe(rf_rec) |>
-  add_model(rf_spec)
+#| label: fit-forest
+fit_forest <- function(train, test, mtry, min.node.size, num.trees = 1000) {
+  fill <- learn_fill(train)
+  model <- ranger(survived ~ ., data = fill_na(train, fill),
+                  num.trees = num.trees, mtry = mtry,
+                  min.node.size = min.node.size,
+                  probability = TRUE, seed = 46)
+  predict(model, data = fill_na(test, fill))$predictions[, "yes"]
+}
 ```
 
-`importance = "permutation"` è un **argomento del motore** passato a `ranger()`; chiede a ranger di calcolare l'importanza per permutazione (sezione 6) durante l'addestramento.
-
-`mtry` deve essere un **intero compreso tra 1 e il numero di predittori** (qui 7). Costruiamo la griglia in modo esplicito per garantirlo:
-
-```{r}
-#| label: rf-grid
-rf_grid <- grid_regular(mtry(range = c(1L, 7L)),
-                        min_n(range = c(2L, 30L)),
-                        levels = c(7, 3))
-rf_grid |> count(min_n)
-```
+`mtry` deve essere un **intero tra 1 e il numero di predittori** (qui 7). (`ranger` ha un suo argomento `seed`, che rende il risultato riproducibile anche quando usa più core del processore.)
 
 ```{r}
 #| label: rf-tune
-set.seed(2026)
-rf_res <- tune_grid(rf_wf, resamples = titanic_folds, grid = rf_grid,
-                    metrics = titanic_metrics)
+rf_grid <- expand.grid(mtry = 1:7, min.node.size = c(2, 16, 30))
+rf_cv <- tune_cv(rf_grid, titanic_train, fold, fit_forest)
 ```
 
-Vengono addestrate `r nrow(rf_grid)` × 5 = `r 5 * nrow(rf_grid)` foreste di 1000 alberi ciascuna — circa uno o due minuti su un portatile. Con dati più grandi, usa meno punti della griglia o un metodo di racing (lezione 47).
+Sono `r nrow(rf_grid)` × 5 = `r 5 * nrow(rf_grid)` foreste di 1000 alberi ciascuna: meno di un minuto su un portatile.
 
 ```{r}
 #| label: fig-rf-tune
-#| fig-cap: "ROC AUC in convalida incrociata per mtry e dimensione minima del nodo. mtry = 7 è il bagging semplice."
-autoplot(rf_res, metric = "roc_auc")
+#| fig-cap: "AUC in convalida incrociata per mtry e dimensione minima del nodo. mtry = 7 è il bagging semplice."
+ggplot(rf_cv, aes(mtry, roc_auc, colour = factor(min.node.size))) +
+  geom_line(linewidth = 1) +
+  geom_point() +
+  scale_x_continuous(breaks = 1:7) +
+  labs(y = "AUC in convalida incrociata", colour = "Dimensione minima del nodo")
 ```
 
 ```{r}
 #| label: rf-best
-show_best(rf_res, metric = "roc_auc", n = 5)
-best_rf <- select_best(rf_res, metric = "roc_auc")
-best_rf
+head(rf_cv[order(-rf_cv$roc_auc), ], 5)
+best_rf <- rf_cv[which.max(rf_cv$roc_auc), ]
 ```
 
 ::: {.callout-tip .read-output}
 ## Come leggere questo output
 
-- Guarda la forma delle curve più che il singolo punto migliore: le foreste sono di solito **poco sensibili** ai loro parametri di regolazione, e molte combinazioni sono entro un errore standard dalla migliore.
-- Confronta l'estremo destro di ogni curva (`mtry = 7`, bagging) con i valori più piccoli: se un `mtry` più piccolo è migliore, decorrelare gli alberi è servito.
-- La combinazione migliore qui è `mtry` = `r best_rf$mtry` e `min_n` = `r best_rf$min_n`.
+- Guarda la forma delle curve più che il singolo punto migliore. Leggi la scala verticale: dalla combinazione peggiore alla migliore l'AUC cambia di `r round(diff(range(rf_cv$roc_auc)), 3)`, circa un errore standard (`r round(best_rf$std_err, 3)`). Le foreste **non sono molto sensibili** ai loro parametri.
+- Con nodi molto piccoli (2) la curva scende quando `mtry` cresce verso 7, cioè il bagging: rendere gli alberi meno correlati aiuta. Con nodi più grandi gli alberi sono più lisci e `mtry` conta poco.
+- La combinazione migliore qui è `mtry` = `r best_rf$mtry` e `min.node.size` = `r best_rf$min.node.size`; il valore predefinito di `mtry` ($\lfloor\sqrt 7\rfloor = 2$) sarebbe andato altrettanto bene.
 :::
+
+Valutazione finale sull'insieme di test:
 
 ```{r}
 #| label: rf-final
-rf_final <- rf_wf |>
-  finalize_workflow(best_rf) |>
-  last_fit(titanic_split, metrics = titanic_metrics)
-collect_metrics(rf_final)
+rf_prob <- fit_forest(titanic_train, titanic_test,
+                      mtry = best_rf$mtry, min.node.size = best_rf$min.node.size)
+round(class_metrics(titanic_test$survived, rf_prob), 3)
 ```
 
 ## 6. Importanza delle variabili
@@ -259,17 +245,18 @@ Aggiungi ai dati di addestramento due variabili di **puro rumore** — una conti
 ```{r}
 #| label: imp-noise
 set.seed(46)
-train_noise <- train_baked |>
-  mutate(noise_cont = rnorm(n()),
-         noise_bin = factor(sample(c("a", "b"), n(), replace = TRUE)))
+train_noise <- train_filled
+n_train <- nrow(train_noise)
+train_noise$noise_cont <- rnorm(n_train)
+train_noise$noise_bin <- factor(sample(c("a", "b"), n_train, replace = TRUE))
 
-imp_compare <- map(c("impurity", "permutation"), \(type) {
-  fit <- ranger(survived ~ ., data = train_noise, num.trees = 500,
-                importance = type, seed = 46)
-  imp <- fit$variable.importance
-  tibble(variable = names(imp), importance = imp / max(imp), type = type)
-}) |>
-  list_rbind()
+imp_compare <- do.call(rbind, lapply(c("impurity", "permutation"), \(type) {
+  imp <- ranger(survived ~ ., data = train_noise, num.trees = 500,
+                importance = type, seed = 46)$variable.importance
+  data.frame(variable = names(imp), importance = unname(imp / max(imp)),
+             rank = rank(-imp), type = type)
+}))
+
 ```
 
 ```{r}
@@ -283,11 +270,9 @@ ggplot(imp_compare,
 
 ```{r}
 #| label: imp-noise-rank
-imp_compare |>
-  group_by(type) |>
-  mutate(rank = rank(-importance)) |>
-  filter(startsWith(variable, "noise")) |>
-  select(type, variable, importance, rank)
+subset(imp_compare, startsWith(variable, "noise"),
+       select = c(type, variable, importance, rank))
+
 ```
 
 La variabile di rumore continua `noise_cont` riceve un'importanza **basata sull'impurità** considerevole — offre centinaia di possibili punti di suddivisione, e gli alberi profondi ne usano alcuni per adattarsi al rumore nei dati di addestramento — mentre la sua importanza **per permutazione** è vicina a zero (può anche essere leggermente negativa, il che significa semplicemente "nessun effetto"). La variabile di rumore binaria è vicina a zero in entrambi i casi. Le vere variabili continue, come `age` e `fare`, beneficiano della stessa distorsione con l'importanza basata sull'impurità. Per l'interpretazione preferisci l'**importanza per permutazione**, e ricorda che è una proprietà *del modello*, non un effetto causale.
@@ -297,9 +282,13 @@ La variabile di rumore continua `noise_cont` riceve un'importanza **basata sull'
 ```{r}
 #| label: fig-vip-rf
 #| fig-cap: "Importanza per permutazione della foresta ottimizzata (calcolata da ranger sui dati OOB durante l'addestramento finale)."
-rf_final |>
-  extract_fit_parsnip() |>
-  plot_importance(n = 7)
+fill <- learn_fill(titanic_train)
+rf_model <- ranger(survived ~ ., data = fill_na(titanic_train, fill),
+                   num.trees = 1000, mtry = best_rf$mtry,
+                   min.node.size = best_rf$min.node.size,
+                   probability = TRUE, importance = "permutation", seed = 46)
+plot_importance(rf_model, n = 7)
+
 ```
 
 ## 7. Dipendenza parziale: *come* conta una variabile?
@@ -311,14 +300,15 @@ L'importanza dice *quanto* conta una variabile, non *in quale direzione*. Una cu
 
 ```{r}
 #| label: pd-age
-rf_fitted_wf <- extract_workflow(rf_final)
+predict_forest <- function(data) {
+  predict(rf_model, data = fill_na(data, fill))$predictions[, "yes"]
+}
 age_grid <- seq(1, 75, by = 2)
+prob_yes <- sapply(age_grid, \(a) {
+  mean(predict_forest(transform(titanic_train, age = a)))
+})
+pd_age <- data.frame(age = age_grid, prob_yes)
 
-pd_age <- tibble(age = age_grid) |>
-  mutate(prob_yes = map_dbl(age, \(a) {
-    new <- titanic_train |> mutate(age = a)
-    mean(predict(rf_fitted_wf, new_data = new, type = "prob")$.pred_yes)
-  }))
 ```
 
 ```{r}
@@ -329,7 +319,7 @@ ggplot(pd_age, aes(age, prob_yes)) +
   labs(x = "Età (anni)", y = "P(sopravvivenza) prevista media")
 ```
 
-Poiché prevediamo con l'intero **workflow**, la recipe (imputazione) viene applicata automaticamente ai dati modificati. La curva di solito mostra una probabilità di sopravvivenza più alta per i bambini piccoli, coerente con "prima le donne e i bambini". Una curva PD è una *media*: se l'età agisce in modo diverso per uomini e donne (un'interazione), calcola curve separate per sesso (Esercizio 4). Pacchetti come `DALEX` e `pdp` automatizzano il calcolo e aggiungono le curve individuali (ICE).
+`predict_forest()` riempie anche i valori mancanti, con le mediane imparate sui dati di addestramento. La curva di solito mostra una probabilità di sopravvivenza più alta per i bambini piccoli, coerente con "prima le donne e i bambini". Una curva PD è una *media*: se l'età agisce in modo diverso per uomini e donne (un'interazione), calcola curve separate per sesso (Esercizio 4). Pacchetti come `DALEX` e `pdp` automatizzano il calcolo e aggiungono le curve individuali (ICE).
 
 ::: {.callout-note .deeper collapse="true"}
 ## Per approfondire: la dipendenza parziale in modo formale
@@ -346,8 +336,8 @@ $$
 
 1. **Interpretare l'importanza basata sull'impurità come "le variabili davvero importanti".** Favorisce i predittori continui e quelli con molti livelli, anche se sono puro rumore. Usa l'importanza per permutazione.
 2. **Confondere i tipi di importanza di `randomForest`.** `type = 1` è la permutazione (`MeanDecreaseAccuracy`, o `%IncMSE` per la regressione), `type = 2` l'impurità (`MeanDecreaseGini`).
-3. **`mtry` non intero** (ad es. `seq(2, p/2, length = 6)`): `mtry` è un conteggio di variabili. Usa `mtry(range = c(1L, p))`.
-4. **Pensare che più alberi causino sovradattamento.** Non è così; costano solo tempo. Il sovradattamento si controlla con `min_n` (e `mtry`).
+3. **`mtry` non intero** (ad es. `seq(2, p/2, length = 6)`): `mtry` è un conteggio di variabili. Usa numeri interi, come `1:p`.
+4. **Pensare che più alberi causino sovradattamento.** Non è così; costano solo tempo. Il sovradattamento si controlla con `min.node.size` (e `mtry`).
 5. **Trattare l'errore OOB come una stima non distorta dopo aver ottimizzato su di esso.** La selezione rende ottimistico qualsiasi punteggio; tieni da parte un insieme di test.
 6. **Leggere importanza o PD come effetti causali.** Descrivono ciò che il modello usa, non ciò che accadrebbe se intervenissimo.
 :::
@@ -390,39 +380,35 @@ Per $n = 10$ la frazione è circa 0.35, per $n = 100$ circa 0.366; al crescere d
 :::
 
 ::: {.exercise}
-[★★]{.stars} **Esercizio 2 — bagging contro foresta.** Usando `fit_resamples()` su `titanic_folds`, confronta due foreste con `min_n = 5` e 500 alberi: una con `mtry = 7` (bagging) e una con `mtry = 2`. Quale ha la ROC AUC in convalida incrociata più alta? La differenza è maggiore degli errori standard?
+[★★]{.stars} **Esercizio 2 — bagging contro foresta.** Con `cv_predict()` e lo stesso `fold`, confronta due foreste con `min.node.size = 5` e 500 alberi: una con `mtry = 7` (bagging) e una con `mtry = 2`. Quale ha l'AUC in convalida incrociata più alta? Guarda le differenze gruppo per gruppo.
 
 ::: {.callout-tip collapse="true"}
 ## Soluzione
 ```r
-cv_forest <- function(m) {
-  spec <- rand_forest(mtry = m, min_n = 5, trees = 500) |>
-    set_engine("ranger") |> set_mode("classification")
-  set.seed(2026)
-  workflow(rf_rec, spec) |>
-    fit_resamples(titanic_folds, metrics = metric_set(roc_auc)) |>
-    collect_metrics() |>
-    mutate(mtry = m)
+fold_auc <- function(m) {
+  p <- cv_predict(titanic_train, fold, fit_forest, mtry = m,
+                  min.node.size = 5, num.trees = 500)
+  cv_scores(titanic_train$survived, p, fold)[, "roc_auc"]
 }
-bind_rows(cv_forest(7), cv_forest(2))
+both <- cbind(bagging = fold_auc(7), forest = fold_auc(2))
+both
+colMeans(both)
 ```
-Con soli 7 predittori, uno dei quali (`sex`) domina, `mtry = 2` di solito dà una AUC leggermente più alta del bagging, ma la differenza è spesso dell'ordine di un errore standard. (`workflow(rec, spec)` è una scorciatoia per `workflow() |> add_recipe(rec) |> add_model(spec)`.)
+La foresta con `mtry = 2` ha l'AUC media più alta (circa 0.87 contro 0.85) e vince in quasi tutti i gruppi. Il guadagno è di circa un errore standard di una singola AUC, ma è costante.
 :::
 :::
-
 ::: {.exercise}
 [★★]{.stars} **Esercizio 3 — impurità contro permutazione sulla foresta ottimizzata.** Riaddestra la foresta finale con `importance = "impurity"` e confronta la graduatoria delle variabili con quella per permutazione. Quali variabili salgono?
 
 ::: {.callout-tip collapse="true"}
 ## Soluzione
 ```r
-rf_imp_spec <- rand_forest(mtry = best_rf$mtry, min_n = best_rf$min_n,
-                           trees = 1000) |>
-  set_engine("ranger", importance = "impurity") |>
-  set_mode("classification")
-set.seed(2026)
-rf_imp <- workflow(rf_rec, rf_imp_spec) |> fit(titanic_train)
-rf_imp |> extract_fit_parsnip() |> plot_importance(n = 7)
+rf_impurity <- ranger(survived ~ ., data = fill_na(titanic_train, fill),
+                      num.trees = 1000, mtry = best_rf$mtry,
+                      min.node.size = best_rf$min.node.size,
+                      probability = TRUE, importance = "impurity", seed = 46)
+plot_importance(rf_impurity, n = 7)
+
 ```
 Le variabili continue (`fare`, `age`) di solito si collocano più in alto con l'importanza basata sull'impurità che con quella per permutazione, perché offrono molti punti di suddivisione — la distorsione mostrata nella sezione 6.
 :::
@@ -434,12 +420,13 @@ Le variabili continue (`fare`, `age`) di solito si collocano più in alto con l'
 ::: {.callout-tip collapse="true"}
 ## Soluzione
 ```r
-pd_sex <- tidyr::expand_grid(age = age_grid, sex = c("female", "male")) |>
-  mutate(prob_yes = map2_dbl(age, sex, \(a, s) {
-    new <- titanic_train |>
-      mutate(age = a, sex = factor(s, levels = levels(titanic$sex)))
-    mean(predict(rf_fitted_wf, new_data = new, type = "prob")$.pred_yes)
-  }))
+pd_sex <- expand.grid(age = age_grid, sex = levels(titanic$sex))
+pd_sex$prob_yes <- mapply(\(a, s) {
+  new <- transform(titanic_train, age = a,
+                   sex = factor(s, levels = levels(titanic$sex)))
+  mean(predict_forest(new))
+}, pd_sex$age, as.character(pd_sex$sex))
+
 ggplot(pd_sex, aes(age, prob_yes, colour = sex)) +
   geom_line(linewidth = 1) +
   labs(x = "Età", y = "P(sopravvivenza) prevista media", colour = NULL)
@@ -463,12 +450,12 @@ Un fattore con 900 livelli offre un numero enorme di possibili suddivisioni, qui
 |---|---|
 | Bagging | Media di alberi addestrati su campioni bootstrap |
 | `mtry` | Numero di predittori candidati per suddivisione; piccolo = alberi decorrelati |
-| `min_n` | Dimensione minima del nodo; più grande = alberi più lisci |
+| `min.node.size` | Dimensione minima del nodo; più grande = alberi più lisci |
 | Errore OOB | Errore sulle osservazioni non presenti nel campione bootstrap di ciascun albero (~37%) |
-| `rand_forest(mtry, min_n, trees) \|> set_engine("ranger", importance = ...)` | Specifica tidymodels |
-| `grid_regular(mtry(range = c(1L, p)), min_n(...))` | Griglia di ottimizzazione con valori interi |
+| `ranger(y ~ ., probability = TRUE, mtry, min.node.size, num.trees, seed)` | Stima una foresta di probabilità |
+| `tune_cv(expand.grid(...), data, fold, fit_forest)` | Ottimizzazione in convalida incrociata (funzione del corso) |
 | Importanza per permutazione vs impurità | Basata sul modello su dati non usati per l'addestramento vs gratuita ma distorta verso variabili con molte suddivisioni |
-| `plot_importance()` (funzione di supporto del corso in `_common.R`) | Grafico dell'importanza dai valori memorizzati dal motore |
+| `plot_importance()` (funzione del corso) | Grafico a barre dell'importanza salvata nel modello |
 | Dipendenza parziale | Previsione media al variare di una variabile |
 
 - La media riduce la varianza, ma solo fino alla parte **condivisa** ($\rho\sigma^2$); il sottoinsieme casuale di variabili abbassa $\rho$.

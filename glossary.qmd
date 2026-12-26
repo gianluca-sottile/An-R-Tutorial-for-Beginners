@@ -106,6 +106,8 @@ Use your browser's search (Ctrl/Cmd + F) or the site search to find a term. Each
 
 **Power** — The probability that a test detects an effect of a given size when it really exists. → [Lesson 33](lessons/08-inference/33-hypothesis-testing.qmd)
 
+**Preprocessing** — The steps that prepare data for a model (e.g. imputation, dummy coding, standardisation). Whatever they learn must come from the training data only. → [Lesson 44](lessons/10-ml/44-ml-workflow.qmd)
+
 **Principal component analysis (PCA)** — Rewrites correlated variables as uncorrelated components ordered by the variance they explain. → [Lesson 50](lessons/11-dimred/50-pca.qmd)
 
 **Probability distribution** — A description of the possible values of a random variable and how likely they are. → [Lesson 29](lessons/07-probability/29-distributions.qmd)
@@ -117,8 +119,6 @@ Use your browser's search (Ctrl/Cmd + F) or the site search to find a term. Each
 **Randomisation** — Assigning treatments by chance, so that the groups are comparable on average in everything, measured or not. → [Lesson 37b](lessons/08-inference/37b-study-design.qmd)
 
 **Random variable** — A numerical outcome of a random process. → [Lesson 28](lessons/07-probability/28-randomness-simulation.qmd)
-
-**Recipe** — In tidymodels, a set of preprocessing steps (e.g. imputation, dummy coding, normalisation) estimated on training data only. → [Lesson 44](lessons/10-ml/44-ml-workflow.qmd)
 
 **Regularisation (penalisation)** — Shrinking model coefficients towards zero (ridge, lasso) to reduce variance and overfitting. → [Lesson 43](lessons/09-regression/43-penalized-regression.qmd)
 

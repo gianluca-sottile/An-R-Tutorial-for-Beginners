@@ -1,7 +1,7 @@
 ---
 title: "Random forests"
 subtitle: "Many unstable trees, averaged, make one stable predictor"
-description: "Bagging and random feature subsetting, out-of-bag error, tuning mtry and min_n with tidymodels and ranger, permutation versus impurity importance (and their biases), and partial dependence plots."
+description: "Bagging and random feature subsetting, out-of-bag error, tuning mtry and the minimum node size with ranger, permutation versus impurity importance (and their biases), and partial dependence plots."
 aliases:
   - ../../R-course_lesson-27.html
 ---
@@ -18,7 +18,7 @@ By the end of this lesson you will be able to:
 - explain **bagging** as averaging trees grown on bootstrap samples, and why averaging reduces variance;
 - explain how **random feature subsetting** (`mtry`) decorrelates the trees;
 - use and correctly interpret the **out-of-bag (OOB)** error;
-- tune a random forest with `rand_forest()` + `ranger` in tidymodels;
+- fit and tune a random forest with `ranger()`;
 - compare **permutation** and **impurity** importance, know their biases, and draw a **partial dependence** plot.
 :::
 
@@ -30,8 +30,9 @@ source(here::here("_common.R"))
 
 ```{r}
 #| label: packages
-library(tidymodels)
-library(ranger)   # engine for random forests
+library(ranger)   # random forests
+library(ggplot2)
+
 ```
 
 ## 1. Why a forest?
@@ -44,24 +45,16 @@ We use the same Titanic preparation as in [the ML workflow lesson](44-ml-workflo
 
 ```{r}
 #| label: titanic-data
-titanic <- readr::read_csv(data_path("titanic_data.csv"),
-                           na = c("", "NA", "?"), show_col_types = FALSE) |>
-  select(survived, pclass, sex, age, sibsp, parch, fare, embarked) |>
-  mutate(
-    survived = factor(survived, levels = c(1, 0), labels = c("yes", "no")),
-    pclass   = factor(pclass, levels = 1:3, labels = c("1st", "2nd", "3rd")),
-    sex      = factor(sex),
-    embarked = factor(embarked)
-  )
+source(here::here("R", "ml_helpers.R"))     # the functions of lesson 44
+titanic <- read_titanic(data_path("titanic_data.csv"))
 
 set.seed(2026)
-titanic_split <- initial_split(titanic, prop = 0.75, strata = survived)
-titanic_train <- training(titanic_split)
-titanic_test  <- testing(titanic_split)
+in_train <- stratified_split(titanic$survived, prop = 0.75)
+titanic_train <- titanic[in_train, ]
+titanic_test  <- titanic[-in_train, ]
 set.seed(2026)
-titanic_folds <- vfold_cv(titanic_train, v = 5, strata = survived)
-titanic_metrics <- metric_set(roc_auc, accuracy, sensitivity, specificity,
-                              brier_class, mn_log_loss)
+fold <- stratified_folds(titanic_train$survived, v = 5)
+
 ```
 
 ## 2. Bagging: bootstrap + aggregate
@@ -119,7 +112,7 @@ If one predictor is very strong (on the Titanic, `sex`), almost every bagged tre
 - Small `mtry` → trees are forced to explore other variables → **lower correlation** $\rho$, at the price of slightly worse individual trees.
 - Common defaults: $\lfloor\sqrt p\rfloor$ for classification and $\lfloor p/3 \rfloor$ for regression (the `randomForest` package); `ranger` uses $\lfloor\sqrt p\rfloor$ for both. With our 7 predictors, the classification default is 2.
 
-The other main tuning parameter is the **minimum node size** (`min_n` in tidymodels, `min.node.size` in ranger): nodes smaller than this are not split. Larger values give smaller, smoother trees. The **number of trees** is not really a tuning parameter: use "enough" (a few hundred to a thousand) and check that results are stable.
+The other main tuning parameter is the **minimum node size** (`min.node.size`): nodes smaller than this are not split. Larger values give smaller, smoother trees. The **number of trees** is not really a tuning parameter: use "enough" (a few hundred to a thousand) and check that results are stable.
 
 ## 4. Out-of-bag (OOB) error
 
@@ -135,25 +128,22 @@ c(simulated = mean(1 - in_bag), exact = (1 - 1 / n)^n, limit = exp(-1))
 
 So every observation is **out of bag** for roughly a third of the trees. Predicting each observation using only those trees gives an **OOB prediction** for every training row, and from those an **OOB error** — essentially for free, without a separate validation set.
 
-To look at it, we prepare the training data with a recipe (impute missing values; forests need no dummies or scaling) and call `ranger()` directly:
+To look at it, we fill the missing values as in lesson 44 (forests need no dummies or scaling) and call `ranger()` with an increasing number of trees:
 
 ```{r}
-#| label: rf-recipe
-rf_rec <- recipe(survived ~ ., data = titanic_train) |>
-  step_impute_median(all_numeric_predictors()) |>
-  step_impute_mode(all_nominal_predictors())
-
-train_baked <- rf_rec |> prep() |> bake(new_data = NULL)
+#| label: rf-data
+train_filled <- fill_na(titanic_train, learn_fill(titanic_train))
 ```
 
 ```{r}
 #| label: fig-oob
 #| fig-cap: "OOB Brier score of a probability forest as the number of trees grows. It stabilises after a few hundred trees."
-oob_curve <- tibble(trees = c(10, 25, 50, 100, 250, 500, 1000, 2000)) |>
-  mutate(oob_brier = map_dbl(trees, \(b) {
-    ranger(survived ~ ., data = train_baked, num.trees = b,
-           probability = TRUE, seed = 46)$prediction.error
-  }))
+trees <- c(10, 25, 50, 100, 250, 500, 1000, 2000)
+oob_brier <- sapply(trees, \(b) {
+  ranger(survived ~ ., data = train_filled, num.trees = b,
+         probability = TRUE, seed = 46)$prediction.error
+})
+oob_curve <- data.frame(trees, oob_brier)
 
 ggplot(oob_curve, aes(trees, oob_brier)) +
   geom_line(linewidth = 1) +
@@ -162,7 +152,7 @@ ggplot(oob_curve, aes(trees, oob_brier)) +
   labs(x = "Number of trees (log scale)", y = "OOB Brier score")
 ```
 
-For a probability forest (`probability = TRUE`, which tidymodels uses for classification) `prediction.error` is the OOB **Brier score**; for a class-vote forest it is the OOB misclassification rate.
+For a probability forest (`probability = TRUE`, which makes each leaf store class proportions instead of a vote) `prediction.error` is the OOB **Brier score**; for a class-vote forest it is the OOB misclassification rate.
 
 ::: {.callout-note collapse="true" icon="false"}
 ## Is the OOB error "unbiased cross-validation"?
@@ -176,67 +166,63 @@ Not quite — it is a **useful, cheap estimate**, often close to the CV estimate
 In this course we tune all models with the **same CV folds**, so that forests can be compared fairly with the other models; OOB is a handy sanity check.
 :::
 
-## 5. Tuning a forest with tidymodels
+## 5. Tuning a forest
+
+As for the tree, one function that learns from `train` and predicts `test`:
 
 ```{r}
-#| label: rf-spec
-rf_spec <- rand_forest(mtry = tune(), min_n = tune(), trees = 1000) |>
-  set_engine("ranger", importance = "permutation") |>
-  set_mode("classification")
-
-rf_wf <- workflow() |>
-  add_recipe(rf_rec) |>
-  add_model(rf_spec)
+#| label: fit-forest
+fit_forest <- function(train, test, mtry, min.node.size, num.trees = 1000) {
+  fill <- learn_fill(train)
+  model <- ranger(survived ~ ., data = fill_na(train, fill),
+                  num.trees = num.trees, mtry = mtry,
+                  min.node.size = min.node.size,
+                  probability = TRUE, seed = 46)
+  predict(model, data = fill_na(test, fill))$predictions[, "yes"]
+}
 ```
 
-`importance = "permutation"` is an **engine argument** passed to `ranger()`; it asks ranger to compute permutation importance (section 6) during fitting.
-
-`mtry` must be an **integer between 1 and the number of predictors** (7 here). We build the grid explicitly so that this is guaranteed:
-
-```{r}
-#| label: rf-grid
-rf_grid <- grid_regular(mtry(range = c(1L, 7L)),
-                        min_n(range = c(2L, 30L)),
-                        levels = c(7, 3))
-rf_grid |> count(min_n)
-```
+`mtry` must be an **integer between 1 and the number of predictors** (7 here). (`ranger` has its own argument `seed`, which makes the result reproducible also when it uses several processor cores.)
 
 ```{r}
 #| label: rf-tune
-set.seed(2026)
-rf_res <- tune_grid(rf_wf, resamples = titanic_folds, grid = rf_grid,
-                    metrics = titanic_metrics)
+rf_grid <- expand.grid(mtry = 1:7, min.node.size = c(2, 16, 30))
+rf_cv <- tune_cv(rf_grid, titanic_train, fold, fit_forest)
 ```
 
-This fits `r nrow(rf_grid)` × 5 = `r 5 * nrow(rf_grid)` forests of 1000 trees each — about a minute or two on a laptop. For larger data, use fewer grid points or a racing method (lesson 47).
+This fits `r nrow(rf_grid)` × 5 = `r 5 * nrow(rf_grid)` forests of 1000 trees each: less than a minute on a laptop.
 
 ```{r}
 #| label: fig-rf-tune
-#| fig-cap: "Cross-validated ROC AUC by mtry and minimal node size. mtry = 7 is plain bagging."
-autoplot(rf_res, metric = "roc_auc")
+#| fig-cap: "Cross-validated AUC by mtry and minimum node size. mtry = 7 is plain bagging."
+ggplot(rf_cv, aes(mtry, roc_auc, colour = factor(min.node.size))) +
+  geom_line(linewidth = 1) +
+  geom_point() +
+  scale_x_continuous(breaks = 1:7) +
+  labs(y = "Cross-validated AUC", colour = "Minimum node size")
 ```
 
 ```{r}
 #| label: rf-best
-show_best(rf_res, metric = "roc_auc", n = 5)
-best_rf <- select_best(rf_res, metric = "roc_auc")
-best_rf
+head(rf_cv[order(-rf_cv$roc_auc), ], 5)
+best_rf <- rf_cv[which.max(rf_cv$roc_auc), ]
 ```
 
 ::: {.callout-tip .read-output}
 ## How to read this output
 
-- Look at the shape of the curves rather than at the single best point: forests are usually **not very sensitive** to their tuning parameters, and many combinations are within one standard error of the best.
-- Compare the right end of each curve (`mtry = 7`, bagging) with the smaller values: if smaller `mtry` is better, decorrelating the trees helped.
-- The best combination here is `mtry` = `r best_rf$mtry` and `min_n` = `r best_rf$min_n`.
+- Look at the shape of the curves rather than at the single best point. Read the vertical scale: from the worst to the best combination the AUC changes by `r round(diff(range(rf_cv$roc_auc)), 3)`, about one standard error (`r round(best_rf$std_err, 3)`). Forests are **not very sensitive** to their tuning parameters.
+- With very small nodes (2) the curve falls as `mtry` grows towards 7, i.e. bagging: decorrelating the trees helps. With larger nodes the trees are smoother and `mtry` hardly matters.
+- The best combination here is `mtry` = `r best_rf$mtry` and `min.node.size` = `r best_rf$min.node.size`; the default `mtry` ($\lfloor\sqrt 7\rfloor = 2$) would have done just as well.
 :::
+
+Final evaluation on the test set:
 
 ```{r}
 #| label: rf-final
-rf_final <- rf_wf |>
-  finalize_workflow(best_rf) |>
-  last_fit(titanic_split, metrics = titanic_metrics)
-collect_metrics(rf_final)
+rf_prob <- fit_forest(titanic_train, titanic_test,
+                      mtry = best_rf$mtry, min.node.size = best_rf$min.node.size)
+round(class_metrics(titanic_test$survived, rf_prob), 3)
 ```
 
 ## 6. Variable importance
@@ -261,17 +247,18 @@ Add two variables of **pure noise** to the training data — one continuous (man
 ```{r}
 #| label: imp-noise
 set.seed(46)
-train_noise <- train_baked |>
-  mutate(noise_cont = rnorm(n()),
-         noise_bin = factor(sample(c("a", "b"), n(), replace = TRUE)))
+train_noise <- train_filled
+n_train <- nrow(train_noise)
+train_noise$noise_cont <- rnorm(n_train)
+train_noise$noise_bin <- factor(sample(c("a", "b"), n_train, replace = TRUE))
 
-imp_compare <- map(c("impurity", "permutation"), \(type) {
-  fit <- ranger(survived ~ ., data = train_noise, num.trees = 500,
-                importance = type, seed = 46)
-  imp <- fit$variable.importance
-  tibble(variable = names(imp), importance = imp / max(imp), type = type)
-}) |>
-  list_rbind()
+imp_compare <- do.call(rbind, lapply(c("impurity", "permutation"), \(type) {
+  imp <- ranger(survived ~ ., data = train_noise, num.trees = 500,
+                importance = type, seed = 46)$variable.importance
+  data.frame(variable = names(imp), importance = unname(imp / max(imp)),
+             rank = rank(-imp), type = type)
+}))
+
 ```
 
 ```{r}
@@ -285,11 +272,9 @@ ggplot(imp_compare,
 
 ```{r}
 #| label: imp-noise-rank
-imp_compare |>
-  group_by(type) |>
-  mutate(rank = rank(-importance)) |>
-  filter(startsWith(variable, "noise")) |>
-  select(type, variable, importance, rank)
+subset(imp_compare, startsWith(variable, "noise"),
+       select = c(type, variable, importance, rank))
+
 ```
 
 The continuous noise variable `noise_cont` receives a sizeable **impurity** importance — it offers hundreds of possible split points, and deep trees use some of them to fit noise in the training data — while its **permutation** importance is close to zero (it can even be slightly negative, which just means "no effect"). The binary noise variable is near zero for both. Real continuous variables such as `age` and `fare` benefit from the same bias under impurity importance. Prefer **permutation importance** for interpretation, and remember it is a property of *the model*, not a causal effect.
@@ -299,9 +284,13 @@ The continuous noise variable `noise_cont` receives a sizeable **impurity** impo
 ```{r}
 #| label: fig-vip-rf
 #| fig-cap: "Permutation importance of the tuned forest (computed by ranger on the OOB data during the final fit)."
-rf_final |>
-  extract_fit_parsnip() |>
-  plot_importance(n = 7)
+fill <- learn_fill(titanic_train)
+rf_model <- ranger(survived ~ ., data = fill_na(titanic_train, fill),
+                   num.trees = 1000, mtry = best_rf$mtry,
+                   min.node.size = best_rf$min.node.size,
+                   probability = TRUE, importance = "permutation", seed = 46)
+plot_importance(rf_model, n = 7)
+
 ```
 
 ## 7. Partial dependence: *how* does a variable matter?
@@ -313,14 +302,15 @@ Importance says *how much* a variable matters, not *in which direction*. A **par
 
 ```{r}
 #| label: pd-age
-rf_fitted_wf <- extract_workflow(rf_final)
+predict_forest <- function(data) {
+  predict(rf_model, data = fill_na(data, fill))$predictions[, "yes"]
+}
 age_grid <- seq(1, 75, by = 2)
+prob_yes <- sapply(age_grid, \(a) {
+  mean(predict_forest(transform(titanic_train, age = a)))
+})
+pd_age <- data.frame(age = age_grid, prob_yes)
 
-pd_age <- tibble(age = age_grid) |>
-  mutate(prob_yes = map_dbl(age, \(a) {
-    new <- titanic_train |> mutate(age = a)
-    mean(predict(rf_fitted_wf, new_data = new, type = "prob")$.pred_yes)
-  }))
 ```
 
 ```{r}
@@ -331,7 +321,7 @@ ggplot(pd_age, aes(age, prob_yes)) +
   labs(x = "Age (years)", y = "Average predicted P(survival)")
 ```
 
-Because we predict with the whole **workflow**, the recipe (imputation) is applied automatically to the modified data. The curve typically shows a higher survival probability for young children, consistent with "women and children first". A PD curve is an *average*: if age acts differently for men and women (an interaction), compute separate curves by sex (Exercise 4). Packages such as `DALEX` and `pdp` automate this and add individual (ICE) curves.
+`predict_forest()` also fills the missing values, with the medians learned on the training data. The curve typically shows a higher survival probability for young children, consistent with "women and children first". A PD curve is an *average*: if age acts differently for men and women (an interaction), compute separate curves by sex (Exercise 4). Packages such as `DALEX` and `pdp` automate this and add individual (ICE) curves.
 
 ::: {.callout-note .deeper collapse="true"}
 ## Going deeper: partial dependence formally
@@ -348,8 +338,8 @@ It is an average over the **marginal** distribution of $x_C$. When $x_S$ is stro
 
 1. **Interpreting impurity importance as "the truly important variables".** It favours continuous and high-cardinality predictors, even pure noise. Use permutation importance.
 2. **Mixing up `randomForest` importance types.** `type = 1` is permutation (`MeanDecreaseAccuracy`, or `%IncMSE` for regression), `type = 2` impurity (`MeanDecreaseGini`).
-3. **Non-integer `mtry`** (e.g. `seq(2, p/2, length = 6)`): `mtry` is a count of variables. Use `mtry(range = c(1L, p))`.
-4. **Thinking more trees cause overfitting.** They don't; they only cost time. Overfitting is controlled by `min_n` (and `mtry`).
+3. **Non-integer `mtry`** (e.g. `seq(2, p/2, length = 6)`): `mtry` is a count of variables. Use whole numbers such as `1:p`.
+4. **Thinking more trees cause overfitting.** They don't; they only cost time. Overfitting is controlled by `min.node.size` (and `mtry`).
 5. **Treating OOB error as an unbiased estimate after tuning on it.** Selection makes any score optimistic; keep a test set.
 6. **Reading importance or PD as causal effects.** They describe what the model uses, not what would happen if we intervened.
 :::
@@ -392,39 +382,35 @@ For $n = 10$ the fraction is about 0.35, for $n = 100$ about 0.366; it approache
 :::
 
 ::: {.exercise}
-[★★]{.stars} **Exercise 2 — bagging vs forest.** Using `fit_resamples()` on `titanic_folds`, compare two forests with `min_n = 5` and 500 trees: one with `mtry = 7` (bagging) and one with `mtry = 2`. Which has the higher CV ROC AUC? Is the difference larger than the standard errors?
+[★★]{.stars} **Exercise 2 — bagging vs forest.** With `cv_predict()` and the same `fold`, compare two forests with `min.node.size = 5` and 500 trees: one with `mtry = 7` (bagging) and one with `mtry = 2`. Which has the higher CV AUC? Look at the differences fold by fold.
 
 ::: {.callout-tip collapse="true"}
 ## Solution
 ```r
-cv_forest <- function(m) {
-  spec <- rand_forest(mtry = m, min_n = 5, trees = 500) |>
-    set_engine("ranger") |> set_mode("classification")
-  set.seed(2026)
-  workflow(rf_rec, spec) |>
-    fit_resamples(titanic_folds, metrics = metric_set(roc_auc)) |>
-    collect_metrics() |>
-    mutate(mtry = m)
+fold_auc <- function(m) {
+  p <- cv_predict(titanic_train, fold, fit_forest, mtry = m,
+                  min.node.size = 5, num.trees = 500)
+  cv_scores(titanic_train$survived, p, fold)[, "roc_auc"]
 }
-bind_rows(cv_forest(7), cv_forest(2))
+both <- cbind(bagging = fold_auc(7), forest = fold_auc(2))
+both
+colMeans(both)
 ```
-With only 7 predictors, one of which (`sex`) dominates, `mtry = 2` usually gives a slightly higher AUC than bagging, but the difference is often of the order of one standard error. (`workflow(rec, spec)` is a shortcut for `workflow() |> add_recipe(rec) |> add_model(spec)`.)
+The forest with `mtry = 2` has the higher mean AUC (about 0.87 against 0.85), and it wins in nearly every fold. The gain is about one standard error of a single AUC, but it is consistent.
 :::
 :::
-
 ::: {.exercise}
 [★★]{.stars} **Exercise 3 — impurity vs permutation on the tuned forest.** Refit the final forest with `importance = "impurity"` and compare the ranking of the variables with the permutation ranking. Which variables move up?
 
 ::: {.callout-tip collapse="true"}
 ## Solution
 ```r
-rf_imp_spec <- rand_forest(mtry = best_rf$mtry, min_n = best_rf$min_n,
-                           trees = 1000) |>
-  set_engine("ranger", importance = "impurity") |>
-  set_mode("classification")
-set.seed(2026)
-rf_imp <- workflow(rf_rec, rf_imp_spec) |> fit(titanic_train)
-rf_imp |> extract_fit_parsnip() |> plot_importance(n = 7)
+rf_impurity <- ranger(survived ~ ., data = fill_na(titanic_train, fill),
+                      num.trees = 1000, mtry = best_rf$mtry,
+                      min.node.size = best_rf$min.node.size,
+                      probability = TRUE, importance = "impurity", seed = 46)
+plot_importance(rf_impurity, n = 7)
+
 ```
 The continuous variables (`fare`, `age`) typically rank higher under impurity importance than under permutation importance, because they offer many split points — the bias demonstrated in section 6.
 :::
@@ -436,12 +422,13 @@ The continuous variables (`fare`, `age`) typically rank higher under impurity im
 ::: {.callout-tip collapse="true"}
 ## Solution
 ```r
-pd_sex <- tidyr::expand_grid(age = age_grid, sex = c("female", "male")) |>
-  mutate(prob_yes = map2_dbl(age, sex, \(a, s) {
-    new <- titanic_train |>
-      mutate(age = a, sex = factor(s, levels = levels(titanic$sex)))
-    mean(predict(rf_fitted_wf, new_data = new, type = "prob")$.pred_yes)
-  }))
+pd_sex <- expand.grid(age = age_grid, sex = levels(titanic$sex))
+pd_sex$prob_yes <- mapply(\(a, s) {
+  new <- transform(titanic_train, age = a,
+                   sex = factor(s, levels = levels(titanic$sex)))
+  mean(predict_forest(new))
+}, pd_sex$age, as.character(pd_sex$sex))
+
 ggplot(pd_sex, aes(age, prob_yes, colour = sex)) +
   geom_line(linewidth = 1) +
   labs(x = "Age", y = "Average predicted P(survival)", colour = NULL)
@@ -465,12 +452,12 @@ A factor with 900 levels offers an enormous number of possible splits, so impuri
 |---|---|
 | Bagging | Average of trees grown on bootstrap samples |
 | `mtry` | Number of candidate predictors per split; small = decorrelated trees |
-| `min_n` | Minimum node size; larger = smoother trees |
+| `min.node.size` | Minimum node size; larger = smoother trees |
 | OOB error | Error on observations not in each tree's bootstrap sample (~37%) |
-| `rand_forest(mtry, min_n, trees) \|> set_engine("ranger", importance = ...)` | tidymodels specification |
-| `grid_regular(mtry(range = c(1L, p)), min_n(...))` | Integer tuning grid |
+| `ranger(y ~ ., probability = TRUE, mtry, min.node.size, num.trees, seed)` | Fit a probability forest |
+| `tune_cv(expand.grid(...), data, fold, fit_forest)` | Cross-validated tuning (course helper) |
 | Permutation vs impurity importance | Model-based on held-out data vs free but biased to many-split variables |
-| `plot_importance()` (course helper in `_common.R`) | Importance plot from the engine's stored importance |
+| `plot_importance()` (course helper) | Bar chart of the importance stored in the model |
 | Partial dependence | Average prediction as one variable varies |
 
 - Averaging reduces variance, but only down to the **shared** part ($\rho\sigma^2$); random feature subsetting lowers $\rho$.

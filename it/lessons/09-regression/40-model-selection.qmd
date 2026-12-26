@@ -330,20 +330,16 @@ La CV sceglie il grado `r which.min(cv_degree)`, vicino al grado con il più bas
 Un perfezionamento comune è la **regola dell'errore standard** (*one-standard-error rule*): tra i modelli il cui errore CV è entro un errore standard dal migliore, scegli il **più semplice**. Protegge dalla scelta di un modello complesso sulla base di una differenza che è solo rumore. La ritroverai con `lambda.1se` in [Regressione penalizzata](43-penalized-regression.qmd).
 
 ::: {.callout-note .deeper collapse="true"}
-## Per approfondire: la stessa cosa con rsample
+## Per approfondire: la stessa cosa con il pacchetto boot
 
-Scrivere la CV a mano mostra esattamente che cosa accade. In pratica, il pacchetto **rsample** (parte di tidymodels) crea i fold e ne tiene traccia:
+Scrivere la CV a mano mostra esattamente che cosa accade. Per i modelli stimati con `glm()` (un modello lineare è `glm()` con la famiglia predefinita) il pacchetto **boot**, incluso in R, lo fa in una riga:
 
 ```r
-folds <- rsample::vfold_cv(mtcars, v = 5, repeats = 20)
-split_1 <- folds$splits[[1]]
-rsample::analysis(split_1)    # la parte di addestramento del primo ricampionamento
-rsample::assessment(split_1)  # la parte tenuta da parte
+m <- glm(mpg ~ wt + hp, data = mtcars)
+sqrt(boot::cv.glm(mtcars, m, K = 5)$delta[1])     # RMSE in CV
 ```
 
-`vfold_cv(..., strata = y)` stratifica i fold, il che è importante per la classificazione con classi sbilanciate. Dalla [lezione 44](../10-ml/44-ml-workflow.qmd) in poi, `tune` e `workflows` eseguono per te l'intero ciclo (preprocessing incluso).
-
-**Quanti fold?** $k = 5$ o $k = 10$ sono standard. Un $k$ più grande significa che ogni insieme di addestramento è più vicino all'intero dataset (meno pessimistico), ma la stima è più variabile e più costosa. La CV leave-one-out ($k = n$) è un caso particolare; per i modelli lineari si può calcolare senza ristimare il modello.
+Per una risposta 0/1 i fold vanno **stratificati**, così che ciascuno abbia la stessa proporzione di eventi. La [lezione 44](../10-ml/44-ml-workflow.qmd) mostra come farlo, e come mettere il preprocessing dentro il ciclo.
 :::
 
 ::: {.callout-warning .pitfall}
@@ -478,7 +474,7 @@ L'RMSE della CV scende da circa 390 g (a) a circa 375 g (b) e circa 295 g (c); i
 | AIC / BIC | modelli qualsiasi, stessa risposta e stesse righe (più basso = meglio) | `AIC(m1, m2)`, `BIC(m1, m2)` |
 | Stepwise | solo esplorazione rapida — mai per l'inferenza | `step(m, trace = 0)` |
 | Suddivisione training/test | una stima onesta ma rumorosa dell'errore di previsione | `sample()`, poi `predict()` |
-| CV k-fold | una stima più stabile; scelta tra modelli | `cv_rmse()` qui sopra, `rsample::vfold_cv()` |
+| CV k-fold | una stima più stabile; scelta tra modelli | `cv_rmse()` qui sopra, `boot::cv.glm()` |
 
 - Decidi prima se vuoi **spiegare** o **prevedere**.
 - L'errore di addestramento è ottimistico; solo i dati **non usati per costruire il modello** ti dicono come si comporterà.
@@ -490,6 +486,5 @@ L'RMSE della CV scende da circa 390 g (a) a circa 375 g (b) e circa 295 g (c); i
 ## Per saperne di più
 
 - James, Witten, Hastie & Tibshirani, *An Introduction to Statistical Learning* (2a ed.), capitoli 5 (ricampionamento) e 6 (selezione del modello), <https://www.statlearning.com>
-- Kuhn & Silge, *Tidy Modeling with R*, capitolo 10 sul ricampionamento, <https://www.tmwr.org>
 - Harrell, *Regression Modeling Strategies*, capitolo 4 — sui problemi della selezione stepwise, <https://hbiostat.org/rmsc/>
 :::

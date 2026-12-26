@@ -34,9 +34,6 @@ library(dplyr)
 library(readr)
 library(lubridate)
 
-# tidymodels carica modeldata, il cui `penguins` (con nomi di colonna diversi)
-# oscurerebbe quello di R base: assicuriamoci di usare la versione incorporata in R.
-penguins <- datasets::penguins
 ```
 
 ## 1. Perché un progetto finale?
@@ -115,13 +112,13 @@ I maschi sono in media circa 800 g più pesanti (l'intervallo per femmina − ma
 
 **2. Importazione.** Leggi il file grezzo con `read_csv()` / `read_delim()` e **non modificare mai a mano il file grezzo**. Controlla `glimpse()`: numeri letti come testo, date lette come testo e colonne lette come logiche perché le prime righe sono vuote sono le sorprese più comuni. Correggile con `col_types =` o `na =` all'importazione.
 
-**3. Pulizia.** Tieni un elenco numerato di decisioni, ciascuna con il numero di righe interessate: ricodifiche, rimozione di valori impossibili, gestione dei valori mancanti (lezione 20), creazione di nuove variabili. I passi di pulizia che usano una sola riga alla volta (ricodificare un valore, calcolare un rapporto) possono essere fatti prima della divisione; qualunque cosa che *apprende dai dati* (imputazione con la media, scalatura, scelta delle categorie da unire) appartiene a una **recipe** adattata sul training set (lezione 44).
+**3. Pulizia.** Tieni un elenco numerato di decisioni, ciascuna con il numero di righe interessate: ricodifiche, rimozione di valori impossibili, gestione dei valori mancanti (lezione 20), creazione di nuove variabili. I passi di pulizia che usano una sola riga alla volta (ricodificare un valore, calcolare un rapporto) possono essere fatti prima della divisione; qualunque cosa che *apprende dai dati* (imputazione con la media, scalatura, scelta delle categorie da unire) appartiene alla funzione `fit_predict()`, appresa sul training set (lezione 44).
 
 **4. Esplorazione.** Guarda ogni variabile importante da sola (istogrammi, grafici a barre) e poi rispetto alla risposta. Ogni grafico ha bisogno di un titolo o didascalia, di etichette degli assi con le unità e di una frase che dica che cosa vedi. Annota tutto ciò che influenzerà l'analisi: asimmetria, valori anomali, gruppi di dimensioni molto diverse, forti correlazioni tra predittori.
 
 **5. Inferenza.** Scegli **una** domanda inferenziale e lo strumento adatto: un test t o di Wilcoxon per due medie, un test chi-quadro o una differenza di proporzioni per due tassi, l'ANOVA per più gruppi, un coefficiente di regressione con il suo intervallo di confidenza quando altre variabili devono essere tenute fisse. Riporta la stima, il suo IC al 95% e il p-value; verifica le assunzioni che contano; di' che cosa significa il risultato nelle unità del problema.
 
-**6. Modello.** Definisci la risposta e la metrica *prima* di adattare (RMSE/MAE per i numeri; AUC ROC, log-loss e una matrice di confusione a una soglia giustificata per le classi). Dividi prima i dati (`initial_split(strata = )`, oppure per tempo quando i dati sono ordinati nel tempo), adatta una **baseline** (la media, la classe di maggioranza o una semplice regressione), poi uno o due modelli più flessibili ottimizzati con la convalida incrociata sul training set. Usa il test set **una sola volta**.
+**6. Modello.** Definisci la risposta e la metrica *prima* di adattare (RMSE/MAE per i numeri; AUC ROC, log-loss e una matrice di confusione a una soglia giustificata per le classi). Dividi prima i dati (stratificando sulla risposta, oppure per tempo quando i dati sono ordinati nel tempo), adatta una **baseline** (la media, la classe di maggioranza o una semplice regressione), poi uno o due modelli più flessibili ottimizzati con la convalida incrociata sul training set. Usa il test set **una sola volta**.
 
 **7. Interpretazione.** Quali variabili contano, in quale direzione, di quanto (coefficienti, odds ratio, dipendenza parziale o importanza delle variabili)? Il miglioramento rispetto alla baseline è abbastanza grande da essere utile? Poi i limiti: qual è la popolazione, che cosa manca, che cosa potrebbe essere confuso, quanto è stabile il risultato.
 
@@ -148,7 +145,7 @@ glimpse(travel)
 ```
 
 - **Inferenza.** Di quanto è più breve `TotalTime` con `Take407All == "Yes"`? Confronta un test t di Welch con una regressione che aggiusta anche per `GoingTo` e `start_hour`. La differenza cambia?
-- **Previsione.** Prevedi `TotalTime` a partire da informazioni disponibili *prima* di partire (giorno della settimana, direzione, ora di partenza, percorso). Con circa 200 righe, usa la convalida incrociata ripetuta (`vfold_cv(repeats = )`) invece di un singolo piccolo test set, e confronta un modello lineare con una foresta casuale e con la media.
+- **Previsione.** Prevedi `TotalTime` a partire da informazioni disponibili *prima* di partire (giorno della settimana, direzione, ora di partenza, percorso). Con circa 200 righe, usa la convalida incrociata ripetuta (ogni volta nuovi fold casuali, poi la media) invece di un singolo piccolo test set, e confronta un modello lineare con una foresta casuale e con la media.
 - **Trappole.** Le date usano due formati diversi (corretto qui sopra con `mdy()`; verifica che `weekdays(date)` coincida con `DayOfWeek`). `FuelEconomy` usa `-` per il mancante. `MovingTime`, `AvgSpeed` e i commenti sono misurati *durante* il tragitto — non possono essere predittori del tempo totale. L'automobilista ha scelto quando usare la strada a pedaggio (forse nei giorni con traffico previsto): il confronto è osservazionale.
 - **Approfondimento.** Usa i commenti per creare un indicatore di "disagio" e vedi se spiega i residui più grandi.
 
@@ -185,7 +182,7 @@ count(titanic, title, sort = TRUE)
 ```
 
 - **Inferenza.** "Prima le donne e i bambini" è stato applicato allo stesso modo in tutte le classi? Adatta una regressione logistica della sopravvivenza su sesso, classe e la loro interazione (lezione 41) e riporta gli odds ratio con gli intervalli di confidenza; completala con una tabella dei tassi di sopravvivenza.
-- **Previsione.** Prevedi la sopravvivenza con una recipe che imputa `Age` *dentro* la recipe (ad es. `step_impute_median()` o `step_impute_bag()`), crea la dimensione del nucleo familiare e raggruppa i titoli rari, e confronta una regressione logistica, una foresta casuale e la baseline della classe di maggioranza con CV a 10 fold e un test set finale. Riporta l'AUC ROC e una matrice di confusione.
+- **Previsione.** Prevedi la sopravvivenza con una funzione `fit_predict()` che imputa `Age` *al suo interno*, con valori appresi sulla parte di addestramento, crea la dimensione del nucleo familiare e raggruppa i titoli rari, e confronta una regressione logistica, una foresta casuale e la baseline della classe di maggioranza con CV a 10 fold e un test set finale. Riporta l'AUC ROC e una matrice di confusione.
 - **Trappole.** Mancano 177 età e 687 cabine — non in modo casuale (le età mancanti sono più frequenti in terza classe). `PassengerId`, `Name` e `Ticket` sono identificatori, non predittori (ma `Name` contiene il titolo). Le lezioni 44–45 usano già una versione di questo dataset: il tuo report deve andare oltre (feature engineering, interazione, calibrazione).
 - **Approfondimento.** Verifica la calibrazione: raggruppa i passeggeri per probabilità prevista e confronta con i tassi di sopravvivenza osservati.
 
@@ -205,7 +202,7 @@ colSums(is.na(adult))[colSums(is.na(adult)) > 0]
 
 - **Inferenza.** Stima il divario di genere nella proporzione di chi guadagna più di 50K, prima grezzo (differenza di proporzioni con un IC) e poi aggiustato per età, istruzione, ore e occupazione (regressione logistica). Come si confrontano i due, e perché nessuno dei due può essere letto come "l'effetto del genere"?
 - **Previsione.** Prevedi `high_income` con una regressione logistica penalizzata e con il gradient boosting (lezioni 43 e 47), ottimizzati con la convalida incrociata; riporta l'AUC ROC e scegli una soglia. Poi calcola richiamo e tasso di falsi positivi **separatamente per donne e uomini**: il modello è ugualmente accurato per entrambi i gruppi?
-- **Trappole.** `fnlwgt` è un peso campionario dell'indagine, non una caratteristica della persona; lascialo fuori dai predittori (oppure impara a usare i pesi campionari). `education` ed `educational_num` codificano la stessa cosa. La maggior parte dei valori di `capital_gain` è 0, pochi sono enormi. Le categorie rare di `native_country` vanno raggruppate (`step_other()`), dentro la recipe.
+- **Trappole.** `fnlwgt` è un peso campionario dell'indagine, non una caratteristica della persona; lascialo fuori dai predittori (oppure impara a usare i pesi campionari). `education` ed `educational_num` codificano la stessa cosa. La maggior parte dei valori di `capital_gain` è 0, pochi sono enormi. Le categorie rare di `native_country` vanno raggruppate; quali siano rare si decide sul training set.
 - **Approfondimento.** Rimuovi `gender` e `relationship` dai predittori: il divario nei tassi di errore tra i gruppi scompare? Perché sì o perché no?
 
 ## 6. Tappe
@@ -268,7 +265,7 @@ execute:
 #| label: setup
 #| include: false
 library(tidyverse)
-library(tidymodels)
+library(caret)   # o i pacchetti delle lezioni 44-48
 set.seed(2024)
 ```
 
@@ -382,7 +379,7 @@ Senza una baseline (ad es. prevedere sempre la media del training) non possiamo 
 ::: {.callout-note collapse="true" icon="false"}
 ## D3. Quali di queste operazioni si possono fare prima di dividere i dati: (a) convertire date testuali in date, (b) sostituire le età mancanti con l'età media, (c) rimuovere una colonna identificativa?
 
-(a) e (c): usano una riga alla volta e non apprendono nulla dalle altre righe. (b) usa i dati per calcolare la media e deve essere fatta dentro una recipe adattata sul training set.
+(a) e (c): usano una riga alla volta e non apprendono nulla dalle altre righe. (b) usa i dati per calcolare la media e deve essere appresa solo sul training set.
 :::
 
 ## Riepilogo
@@ -394,7 +391,7 @@ Senza una baseline (ad es. prevedere sempre la media del training) non possiamo 
 | Pulizia | `mutate()`, `case_when()`, `lubridate`, `stringr` | Ogni decisione è scritta e contata? |
 | Esplorazione | `ggplot2`, `count()`, `summarise()` | Che cosa mi dice ciascun grafico? |
 | Inferenza | `t.test()`, `prop.test()`, `lm()`, `glm()` | Stima, IC, assunzioni? |
-| Modello | `initial_split()`, `recipe()`, `vfold_cv()`, `tune_grid()` | Meglio della baseline, su dati mai visti? |
+| Modello | `R/ml_helpers.R` (lezione 44) o `caret::train()` (lezione 49) | Meglio della baseline, su dati mai visti? |
 | Interpretazione | coefficienti, importanza per permutazione, dipendenza parziale | Che cosa *non* mostra? |
 | Report | Quarto, R inline, `sessionInfo()` | Qualcun altro può rieseguirlo? |
 
@@ -408,7 +405,7 @@ Senza una baseline (ad es. prevedere sempre la media del training) non possiamo 
 
 - Wickham, Çetinkaya-Rundel & Grolemund, *R for Data Science* (2a ed.), in particolare "Whole game" e "Communicate", <https://r4ds.hadley.nz>
 - Çetinkaya-Rundel & Hardin, *Introduction to Modern Statistics* (2a ed.), <https://openintro-ims.netlify.app>
-- Kuhn & Silge, *Tidy Modeling with R*, <https://www.tmwr.org>
+- Kuhn & Johnson, *Applied Predictive Modeling*, Springer, 2013
 - Quarto, guida "Authoring", <https://quarto.org/docs/authoring/markdown-basics.html>
 :::
 

@@ -198,6 +198,12 @@ c(train = nrow(bank_train), valid = nrow(bank_valid), test = nrow(bank_test))
 
 ## 5. Preprocessing with a recipe
 
+::: {.callout-note}
+## A different toolkit
+
+This optional lesson prepares the data with a few packages of the **tidymodels** family: `rsample` splits them, `recipes` does the preprocessing, `parsnip` fits the comparison models and `yardstick` computes the metrics. The logic is that of [lesson 44](../10-ml/44-ml-workflow.qmd): a *recipe* is a list of steps, `prep()` learns what they need from the training data and `bake()` applies it to any data.
+:::
+
 Networks need **numeric** inputs on **comparable scales**: a balance in thousands of euros and an indicator 0/1 would otherwise receive very different step sizes. The recipe turns each categorical variable into dummy columns, drops any column that is constant in the training data, and standardises everything — with means and standard deviations estimated **on the training set only**.
 
 ```{r}

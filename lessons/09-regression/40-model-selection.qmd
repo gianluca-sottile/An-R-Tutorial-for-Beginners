@@ -330,20 +330,16 @@ CV picks degree `r which.min(cv_degree)`, close to the degree with the lowest *t
 A common refinement is the **one-standard-error rule**: among the models whose CV error is within one standard error of the best, pick the **simplest**. It guards against choosing a complex model on the basis of a difference that is just noise. You will see it again with `lambda.1se` in [Penalized regression](43-penalized-regression.qmd).
 
 ::: {.callout-note .deeper collapse="true"}
-## Going deeper: the same thing with rsample
+## Going deeper: the same thing with the boot package
 
-Writing CV by hand shows exactly what happens. In practice, the **rsample** package (part of tidymodels) creates the folds and keeps track of them:
+Writing CV by hand shows exactly what happens. For models fitted with `glm()` (a linear model is `glm()` with the default family) the package **boot**, which comes with R, does it in one line:
 
 ```r
-folds <- rsample::vfold_cv(mtcars, v = 5, repeats = 20)
-split_1 <- folds$splits[[1]]
-rsample::analysis(split_1)    # the training part of the first resample
-rsample::assessment(split_1)  # the held-out part
+m <- glm(mpg ~ wt + hp, data = mtcars)
+sqrt(boot::cv.glm(mtcars, m, K = 5)$delta[1])     # CV RMSE
 ```
 
-`vfold_cv(..., strata = y)` stratifies the folds, which is important for imbalanced classification. From [lesson 44](../10-ml/44-ml-workflow.qmd) on, `tune` and `workflows` run the whole loop (including preprocessing) for you.
-
-**How many folds?** $k = 5$ or $k = 10$ are standard. Larger $k$ means each training set is closer to the full data (less pessimistic) but the estimate is more variable and more expensive. Leave-one-out CV ($k = n$) is a special case; for linear models it can be computed without refitting.
+For a 0/1 outcome the folds should be **stratified**, so that each has the same proportion of events. [Lesson 44](../10-ml/44-ml-workflow.qmd) shows how, and how to put the preprocessing inside the loop.
 :::
 
 ::: {.callout-warning .pitfall}
@@ -478,7 +474,7 @@ CV RMSE drops from about 390 g (a) to about 375 g (b) and about 295 g (c); the f
 | AIC / BIC | any models, same response and rows (lower = better) | `AIC(m1, m2)`, `BIC(m1, m2)` |
 | Stepwise | quick exploration only — never for inference | `step(m, trace = 0)` |
 | Train/test split | an honest but noisy estimate of prediction error | `sample()`, then `predict()` |
-| k-fold CV | a more stable estimate; choosing among models | `cv_rmse()` above, `rsample::vfold_cv()` |
+| k-fold CV | a more stable estimate; choosing among models | `cv_rmse()` above, `boot::cv.glm()` |
 
 - Decide first whether you want to **explain** or **predict**.
 - Training error is optimistic; only data **not used to build the model** tell you how it will perform.
@@ -490,6 +486,5 @@ CV RMSE drops from about 390 g (a) to about 375 g (b) and about 295 g (c); the f
 ## Further reading
 
 - James, Witten, Hastie & Tibshirani, *An Introduction to Statistical Learning* (2e), chapters 5 (resampling) and 6 (model selection), <https://www.statlearning.com>
-- Kuhn & Silge, *Tidy Modeling with R*, chapter 10 on resampling, <https://www.tmwr.org>
 - Harrell, *Regression Modeling Strategies*, chapter 4 — on the problems of stepwise selection, <https://hbiostat.org/rmsc/>
 :::

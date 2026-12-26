@@ -1,7 +1,7 @@
 ---
 title: "Gradient boosting"
 subtitle: "Many small trees, each one correcting the mistakes of the previous ones"
-description: "Boosting built from scratch with stumps in base R, the role of learning rate, number of trees, depth and early stopping, pseudo-residuals as the negative gradient of the loss, and tuning XGBoost with tidymodels on the Titanic data."
+description: "Boosting built from scratch with stumps in base R, the role of learning rate, number of trees, depth and early stopping, pseudo-residuals as the negative gradient of the loss, and tuning XGBoost on the Titanic data."
 aliases:
   - ../../R-course_lesson-28.html
 ---
@@ -18,8 +18,8 @@ By the end of this lesson you will be able to:
 - explain **boosting** as fitting small trees **sequentially** to the residuals of the current model, and implement it from scratch with stumps;
 - describe how the **learning rate**, the **number of trees**, the **tree depth** and **early stopping** interact;
 - define **pseudo-residuals** as the **negative gradient** of the loss, and compute them for squared error and log-loss;
-- specify and tune an XGBoost model with `boost_tree()` in tidymodels, and read its variable importance;
-- recognise the main XGBoost hyperparameters in the native `xgboost` R interface.
+- fit and tune an XGBoost model with early stopping, and read its variable importance;
+- recognise the main XGBoost hyperparameters and code written for older versions of the package.
 :::
 
 ```{r}
@@ -30,8 +30,9 @@ source(here::here("_common.R"))
 
 ```{r}
 #| label: packages
-library(tidymodels)
-library(xgboost)   # engine for boosted trees
+library(xgboost)   # boosted trees
+library(ggplot2)
+
 ```
 
 ## 1. Why boosting?
@@ -309,25 +310,23 @@ For squared error, step (c) gives the leaf mean of the residuals — exactly our
 $$
 \Omega(T) = \gamma\, J + \tfrac12 \lambda \sum_{j=1}^J w_j^2 \;(+\, \alpha \textstyle\sum_j |w_j|),
 $$
-where $w_j$ are the leaf values. The optimal leaf value is $w_j = -\sum_{i \in j} g_i / (\sum_{i \in j} h_i + \lambda)$, and a split is made only if it reduces the penalised loss by more than $\gamma$ (`loss_reduction` in tidymodels). Row subsampling (`sample_size`) and column subsampling (`mtry`) add randomness, as in a random forest, which usually reduces variance further (*stochastic* gradient boosting).
+where $w_j$ are the leaf values. The optimal leaf value is $w_j = -\sum_{i \in j} g_i / (\sum_{i \in j} h_i + \lambda)$, and a split is made only if it reduces the penalised loss by more than $\gamma$ . Row subsampling (`subsample`) and column subsampling (`colsample_bynode`) add randomness, as in a random forest, which usually reduces variance further (*stochastic* gradient boosting).
 :::
 
 ## 5. XGBoost hyperparameters
 
-The tidymodels function `boost_tree()` uses the same argument names for every engine. With `set_engine("xgboost")` they map to XGBoost parameters as follows:
+| XGBoost parameter | What it controls | Typical range |
+|---|---|---|
+| `nrounds` | Maximum number of trees $M$ | 100 – 2000 (with early stopping) |
+| `learning_rate` (or `eta`) | Shrinkage $\nu$ of each tree | 0.01 – 0.3 |
+| `max_depth` | Depth of each tree (interaction order) | 1 – 8 |
+| `min_child_weight` | Minimum (Hessian-weighted) size of a leaf | 1 – 40 |
+| `gamma` | Minimum loss reduction needed to split ($\gamma$) | 0 – 10 |
+| `subsample` | Fraction of rows used for each tree | 0.5 – 1 |
+| `colsample_bynode` | Fraction of predictors considered at each split | 0.3 – 1 |
+| `early_stopping_rounds` | Patience for early stopping | 10 – 50 |
 
-| `boost_tree()` argument | XGBoost name | What it controls | Typical range |
-|---|---|---|---|
-| `trees` | `nrounds` | Maximum number of trees $M$ | 100 – 2000 (with early stopping) |
-| `learn_rate` | `eta` | Shrinkage $\nu$ of each tree | 0.01 – 0.3 |
-| `tree_depth` | `max_depth` | Depth of each tree (interaction order) | 1 – 8 |
-| `min_n` | `min_child_weight` | Minimum (Hessian-weighted) size of a leaf | 1 – 40 |
-| `loss_reduction` | `gamma` | Minimum loss reduction needed to split ($\gamma$) | 0 – 10 |
-| `sample_size` | `subsample` | Fraction of rows used for each tree | 0.5 – 1 |
-| `mtry` | `colsample_bynode` | Predictors considered at each split | a few to all |
-| `stop_iter` | `early_stopping_rounds` | Patience for early stopping | 10 – 50 |
-
-Other XGBoost parameters can be passed as **engine arguments**, e.g. `set_engine("xgboost", lambda = 1, alpha = 0)` for the L2 and L1 penalties on leaf values, `scale_pos_weight` to up-weight a rare positive class, or `device = "cuda"` to train on an NVIDIA GPU (the old `tree_method = "gpu_hist"` is deprecated).
+Others worth knowing: `reg_lambda` and `reg_alpha` for the L2 and L1 penalties on leaf values, `scale_pos_weight` to up-weight a rare positive class (at the price of distorted probabilities), and `device = "cuda"` to train on an NVIDIA GPU.
 
 ## 6. Boosting the Titanic
 
@@ -335,124 +334,117 @@ We use the same Titanic preparation as in [the ML workflow lesson](44-ml-workflo
 
 ```{r}
 #| label: titanic-data
-titanic <- readr::read_csv(data_path("titanic_data.csv"),
-                           na = c("", "NA", "?"), show_col_types = FALSE) |>
-  select(survived, pclass, sex, age, sibsp, parch, fare, embarked) |>
-  mutate(
-    survived = factor(survived, levels = c(1, 0), labels = c("yes", "no")),
-    pclass   = factor(pclass, levels = 1:3, labels = c("1st", "2nd", "3rd")),
-    sex      = factor(sex),
-    embarked = factor(embarked)
-  )
+source(here::here("R", "ml_helpers.R"))     # the functions of lesson 44
+titanic <- read_titanic(data_path("titanic_data.csv"))
 
 set.seed(2026)
-titanic_split <- initial_split(titanic, prop = 0.75, strata = survived)
-titanic_train <- training(titanic_split)
-titanic_test  <- testing(titanic_split)
+in_train <- stratified_split(titanic$survived, prop = 0.75)
+titanic_train <- titanic[in_train, ]
+titanic_test  <- titanic[-in_train, ]
 set.seed(2026)
-titanic_folds <- vfold_cv(titanic_train, v = 5, strata = survived)
-titanic_metrics <- metric_set(roc_auc, accuracy, sensitivity, specificity,
-                              brier_class, mn_log_loss)
+fold <- stratified_folds(titanic_train$survived, v = 5)
+
 ```
 
-### Recipe
+### From a data frame to a numeric matrix
 
-XGBoost needs **numeric** predictors, so factors must become dummy variables. Trees are not affected by monotone transformations, so there is no need to log `fare` or to normalise. (XGBoost can handle missing values itself; we impute anyway, to keep the pipeline the same as for the other models.)
+XGBoost needs a **numeric matrix**, so factors must become 0/1 dummy variables: `model.matrix()` does it, as in [penalized regression](../09-regression/43-penalized-regression.qmd). Trees are not affected by monotone transformations, so there is no need to log `fare` or to rescale. (XGBoost can handle missing values itself; we fill them anyway, to treat all models alike.)
 
 ```{r}
-#| label: xgb-recipe
-xgb_rec <- recipe(survived ~ ., data = titanic_train) |>
-  step_impute_median(all_numeric_predictors()) |>
-  step_impute_mode(all_nominal_predictors()) |>
-  step_dummy(all_nominal_predictors())
+#| label: xgb-matrix
+to_matrix <- function(data) model.matrix(survived ~ ., data = data)[, -1]
+to_dmatrix <- function(data) {
+  xgb.DMatrix(to_matrix(data), label = as.integer(data$survived == "yes"))
+}
+colnames(to_matrix(fill_na(titanic_train, learn_fill(titanic_train))))
 ```
 
 There is no point in including both `fare` and a log-transformed copy of it (for trees they carry exactly the same information), or in adding an indicator "age < 18" and calling it an interaction: trees of depth ≥ 2 find interactions by themselves.
 
-### Model specification and tuning
+### Training with early stopping
 
 ```{r}
-#| label: xgb-spec
-xgb_spec <- boost_tree(
-  trees = 1000, tree_depth = tune(), learn_rate = tune(),
-  min_n = 5, loss_reduction = 0, sample_size = 0.8, mtry = 6,
-  stop_iter = 20
-) |>
-  set_engine("xgboost", validation = 0.2) |>
-  set_mode("classification")
-
-xgb_wf <- workflow() |>
-  add_recipe(xgb_rec) |>
-  add_model(xgb_spec)
+#| label: train-xgb
+train_xgb <- function(data, max_depth, learning_rate,
+                      min_child_weight = 5, subsample = 0.8) {
+  set.seed(47)
+  inner <- stratified_split(data$survived, prop = 0.8)
+  xgb.train(
+    params = xgb.params(
+      objective = "binary:logistic", eval_metric = "logloss",
+      max_depth = max_depth, learning_rate = learning_rate,
+      min_child_weight = min_child_weight, subsample = subsample,
+      colsample_bynode = 2 / 3
+    ),
+    data = to_dmatrix(data[inner, ]),
+    nrounds = 1000,
+    evals = list(valid = to_dmatrix(data[-inner, ])),
+    early_stopping_rounds = 20,
+    verbose = 0
+  )
+}
+fit_xgb <- function(train, test, ...) {
+  fill <- learn_fill(train)
+  model <- train_xgb(fill_na(train, fill), ...)
+  predict(model, to_matrix(fill_na(test, fill)))
+}
 ```
 
-- `trees = 1000` is only an **upper limit**: `stop_iter = 20` stops training when the log-loss on a validation set has not improved for 20 rounds.
-- `validation = 0.2` is an engine argument: inside every fit, 20% of the (analysis) data are held out to monitor early stopping. Without it, the monitoring would be done on the training data themselves, where the loss keeps decreasing, so early stopping would hardly ever trigger.
-- `sample_size = 0.8` uses a random 80% of the rows for each tree; `mtry = 6` considers 6 of the 9 dummy-coded predictors at each split.
+- `nrounds = 1000` is only an **upper limit**: training stops when the log-loss on the data in `evals` has not improved for 20 rounds.
+- Those data are 20% of `train`, set aside **inside** the function. Monitoring the training data would be useless, because there the loss keeps decreasing. Monitoring the held-out fold of the cross-validation would be **leakage**: the number of trees would be chosen on the data used for evaluation.
+- `objective = "binary:logistic"` means log-loss, with labels 0/1; `predict()` returns the probability of label 1, survival, using the trees up to the best round.
+- `subsample = 0.8` uses a random 80% of the rows for each tree; `colsample_bynode = 2/3` considers 6 of the 9 columns at each split.
+
+### Tuning
 
 We tune only depth and learning rate, on a deliberately small grid:
 
 ```{r}
-#| label: xgb-grid
-xgb_grid <- tidyr::expand_grid(tree_depth = c(1L, 3L, 6L),
-                               learn_rate = c(0.01, 0.05, 0.2))
-
-set.seed(2026)
-xgb_res <- tune_grid(xgb_wf, resamples = titanic_folds, grid = xgb_grid,
-                     metrics = titanic_metrics)
+#| label: xgb-tune
+xgb_grid <- expand.grid(max_depth = c(1, 3, 6),
+                        learning_rate = c(0.01, 0.05, 0.2))
+xgb_cv <- tune_cv(xgb_grid, titanic_train, fold, fit_xgb)
+xgb_cv[order(-xgb_cv$roc_auc), ]
+best_xgb <- xgb_cv[which.max(xgb_cv$roc_auc), ]
 ```
 
 ```{r}
 #| label: fig-xgb-tune
-#| fig-cap: "Cross-validated ROC AUC and Brier score of boosted trees by depth and learning rate."
-autoplot(xgb_res, metric = c("roc_auc", "brier_class"))
+#| fig-cap: "Cross-validated AUC of boosted trees by depth and learning rate. Bars: one standard error."
+ggplot(xgb_cv, aes(learning_rate, roc_auc, colour = factor(max_depth))) +
+  geom_errorbar(aes(ymin = roc_auc - std_err, ymax = roc_auc + std_err),
+                width = 0.05, position = position_dodge(width = 0.08)) +
+  geom_line(position = position_dodge(width = 0.08)) +
+  geom_point(position = position_dodge(width = 0.08)) +
+  scale_x_log10(breaks = c(0.01, 0.05, 0.2)) +
+  labs(x = "Learning rate (log scale)", y = "Cross-validated AUC",
+       colour = "Depth")
 ```
-
-```{r}
-#| label: xgb-best
-show_best(xgb_res, metric = "roc_auc", n = 5)
-best_xgb <- select_best(xgb_res, metric = "roc_auc")
-best_xgb
-```
-
 ::: {.callout-tip .read-output}
 ## How to read this output
 
-- Each line in the plot is one tree depth; the x-axis is the learning rate (on a log scale). Because of early stopping, a small learning rate is compensated by more trees, so the curves are often rather flat.
-- The best combination is depth `r best_xgb$tree_depth` with learning rate `r best_xgb$learn_rate`. Look at `std_err` in `show_best()`: several combinations are usually within one standard error of the best, so the exact choice matters little.
-- If depth 1 (stumps, an additive model) is as good as deeper trees, the data contain little evidence of interactions that the model can exploit.
+- Each line is one tree depth; the x axis is the learning rate. The curves are nearly flat, because early stopping compensates a small learning rate with more trees.
+- The best combination is depth `r best_xgb$max_depth` with learning rate `r best_xgb$learning_rate`. Many others are within one standard error (`r round(best_xgb$std_err, 3)`), so the exact choice matters little.
+- Depth 1 (stumps, an additive model) is a little worse than the others at every learning rate: a hint that interactions, such as sex × class, are useful.
 :::
+
+The final evaluation, once, on the test set:
 
 ```{r}
 #| label: xgb-final
-xgb_final <- xgb_wf |>
-  finalize_workflow(best_xgb) |>
-  last_fit(titanic_split, metrics = titanic_metrics)
-collect_metrics(xgb_final)
+xgb_prob <- fit_xgb(titanic_train, titanic_test,
+                    max_depth = best_xgb$max_depth,
+                    learning_rate = best_xgb$learning_rate)
+round(class_metrics(titanic_test$survived, xgb_prob), 3)
+table(predicted = ifelse(xgb_prob > 0.5, "yes", "no"),
+      truth = titanic_test$survived)
 ```
 
-As always, the test set is used **once**, for the finalised workflow. Compare these numbers with those of the logistic regression ([lesson 44](44-ml-workflow.qmd)), the tree ([lesson 45](45-decision-trees.qmd)) and the forest ([lesson 46](46-random-forests.qmd)). On a small data set with a few strong predictors such as this one, the differences between flexible models are usually small; a fair comparison on the same resamples is the topic of [lesson 49](49-model-comparison.qmd).
-
-```{r}
-#| label: xgb-confmat
-collect_predictions(xgb_final) |>
-  conf_mat(truth = survived, estimate = .pred_class)
-```
-
+Compare these numbers with those of the logistic regression ([lesson 44](44-ml-workflow.qmd)), the tree ([lesson 45](45-decision-trees.qmd)) and the forest ([lesson 46](46-random-forests.qmd)). On a small data set with a few strong predictors such as this one, the differences between flexible models are usually small; a fair comparison on the same resamples is the topic of [lesson 49](49-model-comparison.qmd).
 ::: {.callout-note collapse="true" icon="false"}
-## Box: faster tuning by racing
+## Box: faster tuning
 
-A full grid evaluates every combination on every fold. **Racing** (package `finetune`) evaluates all combinations on the first few folds and then drops those that are clearly worse, so the remaining folds are spent on promising candidates only:
-
-```r
-library(finetune)
-set.seed(2026)
-xgb_race <- tune_race_anova(xgb_wf, resamples = titanic_folds,
-                            grid = xgb_grid, metrics = titanic_metrics,
-                            control = control_race(verbose_elim = TRUE))
-```
-
-The interface is the same as `tune_grid()`, and the result can be used with `show_best()` and `select_best()` in the same way.
+A full grid evaluates every combination on every fold. When each fit takes minutes, two ideas save time: **racing** evaluates all combinations on the first folds and drops those that are clearly worse (in caret: `trainControl(method = "adaptive_cv")`); **random search** tries a fixed number of random combinations, which covers many parameters better than a grid of the same size (`trainControl(search = "random")`). `xgboost` also has its own `xgb.cv()`, convenient to choose `nrounds`.
 :::
 
 ## 7. Variable importance
@@ -460,59 +452,34 @@ The interface is the same as `tune_grid()`, and the result can be used with `sho
 ```{r}
 #| label: fig-vip-xgb
 #| fig-cap: "XGBoost gain importance of the tuned model."
-xgb_final |>
-  extract_fit_parsnip() |>
-  plot_importance(n = 9)
+xgb_model <- train_xgb(fill_na(titanic_train, learn_fill(titanic_train)),
+                       max_depth = best_xgb$max_depth,
+                       learning_rate = best_xgb$learning_rate)
+plot_importance(xgb_model, n = 9)
+
 ```
 
-`plot_importance()` — a small helper defined in the course file `_common.R` (the former `vip` package was archived from CRAN in 2025) — shows for XGBoost models the **gain**: the total improvement in the loss brought by the splits on each variable, relative to the total. It is the boosting analogue of the impurity importance of random forests, and it has the same weakness: variables with many possible split points (`age`, `fare`) can look more important than they are. The names are those of the dummy variables (`sex_male`, `pclass_X3rd`, …), because that is what the model sees. **Permutation importance**, computed on held-out data and on the original variables, is shown in [lesson 49](49-model-comparison.qmd).
+`plot_importance()`, a small helper in `R/ml_helpers.R`, shows for XGBoost models the **gain**: the total improvement in the loss brought by the splits on each variable, relative to the total. It is the boosting analogue of the impurity importance of random forests, and it has the same weakness: variables with many possible split points (`age`, `fare`) can look more important than they are. The names are those of the dummy variables (`sexmale`, `pclass3rd`, …), because that is what the model sees. **Permutation importance**, computed on held-out data and on the original variables, is shown in [lesson 49](49-model-comparison.qmd).
 
 A more detailed explanation of individual predictions uses **SHAP values**, which split each prediction into additive contributions of the predictors. They are beyond the scope of this course; the `shapviz` package and Molnar's *Interpretable Machine Learning* (see Further reading) are good starting points.
 
 ::: {.callout-note collapse="true" icon="false"}
-## Box: the native `xgboost` R interface (version ≥ 2)
+## Box: code written for older versions of xgboost
 
-tidymodels calls the `xgboost` package for you. You may also meet code that uses it directly. Recent versions of the R package (2.x and 3.x) changed several names: in particular, the list of data sets monitored during training is now called **`evals`** (it used to be `watchlist`), and parameters are best built with `xgb.params()`. A minimal example, using the recipe to produce numeric matrices:
+Versions 2 and 3 of the R package changed several names. In older code you will find:
 
-```{r}
-#| label: xgb-native
-#| eval: false
-set.seed(2026)
-inner <- initial_split(titanic_train, prop = 0.8, strata = survived)
-rec_prep <- prep(xgb_rec, training = training(inner))
-to_dmatrix <- function(df) {
-  baked <- bake(rec_prep, new_data = df)
-  xgb.DMatrix(data = as.matrix(select(baked, -survived)),
-              label = as.integer(baked$survived == "yes"))
-}
-dtrain <- to_dmatrix(training(inner))
-dvalid <- to_dmatrix(testing(inner))
+- `watchlist =` instead of **`evals =`**: the data sets monitored during training;
+- `params = list(eta = 0.1, ...)` instead of **`xgb.params(learning_rate = 0.1, ...)`**, which also checks for misspelled names;
+- `tree_method = "gpu_hist"` instead of `device = "cuda"`.
 
-bst <- xgb.train(
-  params = xgb.params(objective = "binary:logistic", eval_metric = "logloss",
-                      max_depth = 3, learning_rate = 0.05, subsample = 0.8),
-  data = dtrain,
-  nrounds = 1000,
-  evals = list(train = dtrain, valid = dvalid),
-  early_stopping_rounds = 20,
-  verbose = 0
-)
-```
-
-- The label must be numeric 0/1, and the predictors a numeric matrix: here the recipe is estimated on the inner training part only, then applied to both parts.
-- `early_stopping_rounds` monitors the **last** data set in `evals` (here `valid`).
-- `predict(bst, dvalid)` returns predicted probabilities of the label 1 (survival).
-- `xgb.cv()` performs k-fold cross-validation with the same arguments plus `nfold`.
-
-Details differ between versions of the package; check `?xgb.train` and `?xgb.params` for the version you have installed. In this course, tidymodels is the recommended interface.
+With several data sets in `evals`, early stopping monitors the **last** one. Check `?xgb.train` for the version you have installed.
 :::
-
 ::: {.callout-warning .pitfall}
 ## Common pitfalls
 
 1. **Using too many trees without early stopping.** Unlike forests, boosting overfits when $M$ grows. Use a validation set or CV to choose $M$.
 2. **Tuning the learning rate and the number of trees separately.** They trade off: halving the learning rate roughly doubles the number of trees needed. Fix a small learning rate and let early stopping choose $M$, or tune them together.
-3. **Monitoring early stopping on the training data.** The training loss always decreases, so training never stops. In tidymodels, set the `validation` engine argument.
+3. **Monitoring early stopping on the training data.** The training loss always decreases, so training never stops. Set part of the training data aside for `evals`.
 4. **Writing the pseudo-residual as the loss.** It is the **negative derivative** of the loss with respect to the prediction ($y - p$ for log-loss), not the loss itself.
 5. **Reading gain importance as definitive.** Like impurity importance it favours variables with many split points. Use permutation importance on held-out data for interpretation.
 6. **Using outdated xgboost code.** `watchlist` → `evals`, `tree_method = "gpu_hist"` → `device = "cuda"`.
@@ -584,7 +551,7 @@ Explain the two problems.
 
 ::: {.callout-tip collapse="true"}
 ## Solution
-(1) The pseudo-residual is the **negative derivative** of the loss with respect to the current prediction, $-\partial L/\partial F$, not minus the loss. Minus the log-loss is always negative and says nothing about the direction in which the prediction should move; the correct value is $y_i - p_i$. (2) The "grid search" never fits anything: it builds a grid and takes its first row. A real search fits every combination on resamples and compares their performance, e.g. with `tune_grid()` as in section 6.
+(1) The pseudo-residual is the **negative derivative** of the loss with respect to the current prediction, $-\partial L/\partial F$, not minus the loss. Minus the log-loss is always negative and says nothing about the direction in which the prediction should move; the correct value is $y_i - p_i$. (2) The "grid search" never fits anything: it builds a grid and takes its first row. A real search fits every combination on resamples and compares their performance, as `tune_cv()` does in section 6.
 :::
 :::
 
@@ -618,26 +585,21 @@ round(cbind(x0, fitted = plogis(predict_boost(mc, x0)),
 :::
 
 ::: {.exercise}
-[★★]{.stars} **Exercise 5 — tune more, carefully.** Extend the Titanic grid to also tune `min_n` (values 2 and 20) and `sample_size` (0.5 and 1). How many models are fitted in total by `tune_grid()` with 5 folds? Run it and compare the best ROC AUC with that of section 6: is the improvement larger than its standard error?
+[★★]{.stars} **Exercise 5 — tune more, carefully.** Extend the Titanic grid to also tune `min_child_weight` (values 2 and 20) and `subsample` (0.5 and 1). How many models are fitted in total with 5 folds? Run it and compare the best AUC with that of section 6: is the improvement larger than its standard error?
 
 ::: {.callout-tip collapse="true"}
 ## Solution
 The grid has $3 \times 3 \times 2 \times 2 = 36$ combinations, so $36 \times 5 = 180$ boosted models.
 ```r
-xgb_spec2 <- xgb_spec |>
-  set_args(min_n = tune(), sample_size = tune())
-xgb_grid2 <- tidyr::expand_grid(tree_depth = c(1L, 3L, 6L),
-                                learn_rate = c(0.01, 0.05, 0.2),
-                                min_n = c(2L, 20L),
-                                sample_size = c(0.5, 1))
-set.seed(2026)
-xgb_res2 <- tune_grid(xgb_wf |> update_model(xgb_spec2),
-                      resamples = titanic_folds, grid = xgb_grid2,
-                      metrics = titanic_metrics)
-show_best(xgb_res2, metric = "roc_auc", n = 3)
-show_best(xgb_res, metric = "roc_auc", n = 1)
+xgb_grid2 <- expand.grid(max_depth = c(1, 3, 6),
+                         learning_rate = c(0.01, 0.05, 0.2),
+                         min_child_weight = c(2, 20),
+                         subsample = c(0.5, 1))
+xgb_cv2 <- tune_cv(xgb_grid2, titanic_train, fold, fit_xgb)
+head(xgb_cv2[order(-xgb_cv2$roc_auc), ], 3)
+best_xgb
 ```
-Typically the best AUC changes only in the third decimal, well within one standard error: on this data set, depth and learning rate (with early stopping) matter more than the other parameters. A bigger grid also increases the risk of selecting a combination that is lucky on these particular folds.
+The best AUC changes by less than one standard error: on this data set the other parameters matter little. A bigger grid also increases the risk of selecting a combination that is lucky on these particular folds.
 :::
 :::
 
@@ -647,11 +609,11 @@ Typically the best AUC changes only in the third decimal, well within one standa
 |---|---|
 | Boosting | Sum of small trees, each fitted to the pseudo-residuals of the current model |
 | Pseudo-residual $-\partial L/\partial F$ | $y - F$ for squared error, $y - p$ for log-loss |
-| Learning rate $\nu$ (`learn_rate`) | Fraction of each tree added; small = slower but smoother |
-| Number of trees (`trees`) + early stopping (`stop_iter`) | Stop when validation loss stops improving |
-| Depth (`tree_depth`) | Order of interactions; boosting uses shallow trees |
-| `boost_tree(...) \|> set_engine("xgboost", validation = 0.2)` | tidymodels XGBoost specification with an early-stopping set |
-| `tune_grid()`, `select_best()`, `last_fit()` | Tune on CV folds, finalise, evaluate once on the test set |
+| Learning rate $\nu$ (`learning_rate`) | Fraction of each tree added; small = slower but smoother |
+| Number of trees (`nrounds`) + early stopping (`early_stopping_rounds`) | Stop when validation loss stops improving |
+| Depth (`max_depth`) | Order of interactions; boosting uses shallow trees |
+| `xgb.DMatrix(matrix, label)` | Numeric data for XGBoost, with 0/1 labels |
+| `tune_cv(grid, data, fold, fit_xgb)` | Tune by cross-validation, with early stopping inside each fit |
 | `plot_importance()` (course helper) | Gain importance (biased like impurity importance) |
 | `xgb.train(params = xgb.params(...), evals = ...)` | Native xgboost interface (≥ 2) |
 

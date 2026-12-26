@@ -75,7 +75,7 @@ Each lesson tells you its level, how long it takes and what you should know befo
   <div class="level-card l4">
     <span class="num">Level 4</span>
     <h3>Models &amp; learning</h3>
-    <p>Linear and generalised linear models, tidymodels, trees and ensembles, PCA, clustering and an optional deep-learning track.</p>
+    <p>Linear and generalised linear models, mixed models and survival, trees and ensembles, PCA, clustering and an optional deep-learning track.</p>
     <a class="stretched" href="lessons/09-regression/38-simple-regression.html" aria-label="Start Level 4"></a>
   </div>
 </div>
@@ -90,7 +90,7 @@ Each lesson tells you its level, how long it takes and what you should know befo
   <div><div class="icon">🔎</div><h4>How to read the output</h4><p>Line-by-line guides to what R prints, so you can explain your results in words.</p></div>
   <div><div class="icon">⚠️</div><h4>Common pitfalls</h4><p>The misconceptions students (and researchers!) fall into, and how to avoid them.</p></div>
   <div><div class="icon">▶️</div><h4>Exercises in the browser</h4><p>Edit and run R code on the page — no installation needed — with hints and solutions.</p></div>
-  <div><div class="icon">🧪</div><h4>Modern, reproducible R</h4><p>Native pipe, tidyverse, tidymodels, Quarto and project-based workflows.</p></div>
+  <div><div class="icon">🧪</div><h4>Modern, reproducible R</h4><p>Native pipe, tidyverse, Quarto and project-based workflows.</p></div>
 </div>
 ```
 

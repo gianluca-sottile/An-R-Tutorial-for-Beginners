@@ -25,16 +25,17 @@ core <- c(
   # regression
   "broom", "car", "lmtest", "sandwich", "marginaleffects", "MASS", "pscl",
   "lme4", "nlme", "mgcv", "quantreg", "survival",
-  # machine learning (tidymodels)
-  "tidymodels", "glmnet", "rpart", "rpart.plot", "ranger", "xgboost",
-  "kernlab", "kknn", "finetune", "class", "embed",
+  # machine learning
+  "caret", "glmnet", "rpart", "rpart.plot", "ranger", "xgboost",
+  "kernlab", "class",
   # multivariate & clustering
   "psych", "psychTools", "GPArotation", "ca", "FactoMineR", "cluster", "mclust", "dbscan",
   "Rtsne", "uwot"
 )
 
 # Optional deep-learning track (lesson 61 explains the extra set-up)
-deep_learning <- c("keras3", "reticulate", "tsibbledata", "Matrix")
+deep_learning <- c("keras3", "reticulate", "tsibbledata", "Matrix",
+                   "tidymodels")   # lesson 62 uses recipes, parsnip and yardstick
 
 install_if_missing <- function(pkgs) {
   missing <- setdiff(pkgs, rownames(installed.packages()))

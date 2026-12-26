@@ -1,7 +1,7 @@
 ---
 title: "Decision trees"
 subtitle: "Predict by asking a sequence of yes/no questions — and know when to stop asking"
-description: "How classification and regression trees choose their splits (Gini, entropy, sum of squares), how cost-complexity pruning and the 1-SE rule control their size, how to read them with rpart.plot, how to tune them with tidymodels, and why their instability motivates ensembles."
+description: "How classification and regression trees choose their splits (Gini, entropy, sum of squares), how cost-complexity pruning and the 1-SE rule control their size, how to read them with rpart.plot, how to tune them by cross-validation, and why their instability motivates ensembles."
 aliases:
   - ../../R-course_lesson-26.html
 ---
@@ -18,7 +18,7 @@ By the end of this lesson you will be able to:
 - explain how a tree is grown by **recursive binary splitting**, and compute **Gini impurity** and **entropy** by hand for one split;
 - grow a **regression tree** split and explain what it minimises;
 - control tree size with **cost-complexity pruning** and apply the **1-SE rule** correctly;
-- fit, plot and read a tree with `rpart` and `rpart.plot`, and tune it with `decision_tree()` in tidymodels;
+- fit, plot and read a tree with `rpart` and `rpart.plot`, and tune it with the cross-validation of lesson 44;
 - show that trees are **unstable** and explain why this motivates ensembles.
 :::
 
@@ -30,13 +30,10 @@ source(here::here("_common.R"))
 
 ```{r}
 #| label: packages
-library(tidymodels)
-library(rpart)        # engine for decision trees
+library(rpart)        # decision trees
 library(rpart.plot)   # tree plots
+library(ggplot2)
 
-# tidymodels attaches modeldata, whose own `penguins` (with different column
-# names) would mask the base-R one: make sure we use R's built-in version.
-penguins <- datasets::penguins
 ```
 
 ## 1. Why trees? The "20 questions" game
@@ -57,24 +54,16 @@ We use the same Titanic preparation as in [the ML workflow lesson](44-ml-workflo
 
 ```{r}
 #| label: titanic-data
-titanic <- readr::read_csv(data_path("titanic_data.csv"),
-                           na = c("", "NA", "?"), show_col_types = FALSE) |>
-  select(survived, pclass, sex, age, sibsp, parch, fare, embarked) |>
-  mutate(
-    survived = factor(survived, levels = c(1, 0), labels = c("yes", "no")),
-    pclass   = factor(pclass, levels = 1:3, labels = c("1st", "2nd", "3rd")),
-    sex      = factor(sex),
-    embarked = factor(embarked)
-  )
+source(here::here("R", "ml_helpers.R"))     # the functions of lesson 44
+titanic <- read_titanic(data_path("titanic_data.csv"))
 
 set.seed(2026)
-titanic_split <- initial_split(titanic, prop = 0.75, strata = survived)
-titanic_train <- training(titanic_split)
-titanic_test  <- testing(titanic_split)
+in_train <- stratified_split(titanic$survived, prop = 0.75)
+titanic_train <- titanic[in_train, ]
+titanic_test  <- titanic[-in_train, ]
 set.seed(2026)
-titanic_folds <- vfold_cv(titanic_train, v = 5, strata = survived)
-titanic_metrics <- metric_set(roc_auc, accuracy, sensitivity, specificity,
-                              brier_class, mn_log_loss)
+fold <- stratified_folds(titanic_train$survived, v = 5)
+
 ```
 
 ## 2. How a classification tree chooses a split
@@ -260,7 +249,7 @@ Rows of `cptable` are ordered from the simplest tree (largest `cp`) to the most 
 
 ```{r}
 #| label: fig-tree-1se
-#| fig-cap: "The pruned tree (1-SE rule). Each box shows the predicted class, the predicted probability of each class (yes, no), and the percentage of training passengers in the node."
+#| fig-cap: "The pruned tree (1-SE rule). Each box shows the predicted class, the predicted probability of each class (no, yes), and the percentage of training passengers in the node."
 rpart.plot(tree_1se, extra = 104, under = TRUE)
 ```
 
@@ -271,79 +260,75 @@ Read a path from the root to a leaf as a rule. The first split is on `sex`, as o
 rpart.rules(tree_1se, cover = TRUE)
 ```
 
-For a two-class outcome, `rpart.rules()` prints the fitted probability of the **second** level of the outcome (here `no`, i.e. death) — check the column header it prints. `cover` is the percentage of training passengers following each rule.
+For a two-class outcome, `rpart.rules()` prints the fitted probability of the **second** level of the outcome (here `yes`, i.e. survival) — check the column header it prints. `cover` is the percentage of training passengers following each rule.
 
-## 5. Tuning a tree with tidymodels
+## 5. Tuning a tree with the course's cross-validation
 
-The `rpart` CV is convenient but specific to rpart. In tidymodels we tune the tree like any other model, with the same folds and metrics as the logistic regression of lesson 44, so the results are directly comparable.
-
-```{r}
-#| label: tm-spec
-tree_spec <- decision_tree(cost_complexity = tune(), tree_depth = tune(),
-                           min_n = 10) |>
-  set_engine("rpart") |>
-  set_mode("classification")
-
-tree_rec <- recipe(survived ~ ., data = titanic_train) |>
-  step_impute_median(all_numeric_predictors()) |>
-  step_impute_mode(all_nominal_predictors())
-
-tree_wf <- workflow() |>
-  add_recipe(tree_rec) |>
-  add_model(tree_spec)
-```
-
-Trees need neither dummy variables nor normalisation, so the recipe only imputes missing values (rpart could also handle them on its own; imputing keeps the pipeline identical across models).
+The CV inside `rpart` is convenient but specific to it, and it measures the misclassification rate. To compare the tree with other models we evaluate it like the logistic regression of lesson 44: same folds, same metrics. We need a function that learns from `train` and returns probabilities for `test`; `cp` and `maxdepth` are its tuning parameters:
 
 ```{r}
-#| label: tm-grid
-tree_grid <- grid_regular(cost_complexity(),
-                          tree_depth(range = c(1L, 10L)),
-                          levels = c(5, 4))
-nrow(tree_grid)
-
-set.seed(2026)
-tree_res <- tune_grid(tree_wf, resamples = titanic_folds,
-                      grid = tree_grid, metrics = titanic_metrics)
+#| label: fit-tree
+fit_tree <- function(train, test, cp, maxdepth) {
+  model <- rpart(survived ~ ., data = train, method = "class",
+                 control = rpart.control(cp = cp, maxdepth = maxdepth,
+                                         minsplit = 10, xval = 0))
+  predict(model, newdata = test, type = "prob")[, "yes"]
+}
 ```
 
-A grid of `r nrow(tree_grid)` combinations × 5 folds = `r 5 * nrow(tree_grid)` fits; trees are fast, so this takes seconds.
+Trees need neither dummy variables nor scaling, and `rpart` deals with missing values by itself, so there is no preprocessing at all. `xval = 0` switches off its internal CV, which we do not use here.
+
+```{r}
+#| label: tune-tree
+tree_grid <- expand.grid(cp = c(0.001, 0.003, 0.01, 0.03),
+                         maxdepth = c(1, 2, 4, 7, 10))
+tree_cv <- tune_cv(tree_grid, titanic_train, fold, fit_tree)
+head(tree_cv[order(-tree_cv$roc_auc), ], 5)
+```
+
+`tune_cv()` (in `R/ml_helpers.R`) is a loop: for each row of the grid it repeats the cross-validation of lesson 44 and stores the mean AUC, its standard error and the Brier score. That is `r nrow(tree_grid)` combinations × 5 folds = `r 5 * nrow(tree_grid)` trees, in less than a second.
 
 ```{r}
 #| label: fig-tune-tree
-#| fig-cap: "Cross-validated performance of trees by cost-complexity and maximum depth."
-autoplot(tree_res, metric = c("roc_auc", "brier_class"))
+#| fig-cap: "Cross-validated AUC of trees by complexity parameter and maximum depth. Bars: one standard error."
+ggplot(tree_cv, aes(cp, roc_auc, colour = factor(maxdepth))) +
+  geom_errorbar(aes(ymin = roc_auc - std_err, ymax = roc_auc + std_err),
+                width = 0.05, alpha = 0.5) +
+  geom_line(linewidth = 0.8) +
+  geom_point() +
+  scale_x_log10() +
+  labs(x = "cp (log scale)", y = "Cross-validated AUC",
+       colour = "Maximum depth")
+```
+
+The 1-SE rule applies here too: among the combinations within one standard error of the best, take the **simplest**, i.e. the shallowest and, at equal depth, the most pruned.
+
+```{r}
+#| label: choose-tree
+top <- tree_cv[which.max(tree_cv$roc_auc), ]
+ok <- subset(tree_cv, roc_auc >= top$roc_auc - top$std_err)
+best_tree <- ok[order(ok$maxdepth, -ok$cp), ][1, ]
+rbind(best = top, one_se = best_tree)
+```
+
+Compare the two rows: the rule accepts a slightly lower AUC in exchange for a tree of depth `r best_tree$maxdepth` instead of `r top$maxdepth`. The result is also reassuring: it is exactly the tree obtained by pruning in section 4. Two roads, same destination. Now the final evaluation, once, on the test set:
+
+```{r}
+#| label: final-tree
+tree_prob <- fit_tree(titanic_train, titanic_test,
+                      cp = best_tree$cp, maxdepth = best_tree$maxdepth)
+round(class_metrics(titanic_test$survived, tree_prob), 3)
 ```
 
 ```{r}
-#| label: tm-best
-show_best(tree_res, metric = "roc_auc", n = 5)
-
-best_tree <- select_by_one_std_err(tree_res, desc(cost_complexity),
-                                   tree_depth, metric = "roc_auc")
-best_tree
-```
-
-`select_best()` would return the combination with the highest mean AUC. `select_by_one_std_err()` implements the 1-SE rule: among combinations within one standard error of the best, it returns the **simplest**, where we define "simple" by sorting on `desc(cost_complexity)` (more pruning) and then `tree_depth` (shallower).
-
-```{r}
-#| label: tm-final
-tree_final <- tree_wf |>
-  finalize_workflow(best_tree) |>
-  last_fit(titanic_split, metrics = titanic_metrics)
-collect_metrics(tree_final)
-```
-
-```{r}
-#| label: fig-tm-tree
+#| label: fig-tuned-tree
 #| fig-cap: "The tuned tree, fitted on the full training set."
-tree_final |>
-  extract_workflow() |>
-  extract_fit_engine() |>
-  rpart.plot(extra = 104, under = TRUE)
+final_tree <- rpart(survived ~ ., data = titanic_train, method = "class",
+                    control = rpart.control(cp = best_tree$cp,
+                                            maxdepth = best_tree$maxdepth,
+                                            minsplit = 10))
+rpart.plot(final_tree, extra = 104, under = TRUE)
 ```
-
-`extract_fit_engine()` returns the underlying `rpart` object, so every rpart tool (`rpart.plot()`, `rpart.rules()`, `printcp()`) works on it.
 
 ## 6. Trees are unstable
 
@@ -368,12 +353,13 @@ The first split (sex) is stable, because its signal is strong. Below it, the tre
 
 ```{r}
 #| label: boot-pred
-passenger <- tibble(
+passenger <- data.frame(
   pclass = factor("2nd", levels = levels(titanic$pclass)),
   sex = factor("male", levels = levels(titanic$sex)),
   age = 30, sibsp = 0, parch = 0, fare = 13,
   embarked = factor("S", levels = levels(titanic$embarked))
 )
+
 set.seed(45)
 p_boot <- replicate(50, {
   idx <- sample(nrow(titanic_train), replace = TRUE)
@@ -391,7 +377,7 @@ The natural cure is to **average many trees**: averaging reduces variance. This 
 ::: {.callout-warning .pitfall}
 ## Common pitfalls
 
-1. **Keeping the unpruned tree.** A tree grown until leaves are pure has near-zero training error and poor test performance. Prune (or tune `cost_complexity` / `tree_depth` / `min_n`).
+1. **Keeping the unpruned tree.** A tree grown until leaves are pure has near-zero training error and poor test performance. Prune (or tune `cp`, `maxdepth` and `minsplit`).
 2. **Calling the minimum-xerror tree "the 1-SE tree".** The 1-SE rule picks the *simplest* tree within one SE of the minimum.
 3. **Over-interpreting the structure.** A different sample could give a different tree; interpret only the strong, stable splits.
 4. **Reading `printcp()`'s `rel error` as test error.** It is training error; use `xerror`.
@@ -468,7 +454,7 @@ i_1se <- which(cpt[, "xerror"] <= cpt[i_min, "xerror"] + cpt[i_min, "xstd"])[1]
 ## Solution
 ```r
 peng_tree <- rpart(body_mass ~ ., method = "anova",
-                   data = select(penguins, -year))
+                   data = subset(penguins, select = -year))
 rpart.plot(peng_tree)
 ```
 Because the tree can now choose among all predictors (including `species` and `sex`), the first split need not be on flipper length: the algorithm takes the single split with the largest SSE reduction across all variables. Compare the root split in the plot with the threshold `r sp$cut` mm found above. Leaves show the mean body mass (in grams) and the percentage of penguins.
@@ -506,8 +492,8 @@ length(unique(var_sets))
 | `printcp()`, `plotcp()`, `prune()` | Cost-complexity path and pruning |
 | 1-SE rule | Simplest tree within 1 SE of the minimum CV error |
 | `rpart.plot()`, `rpart.rules()` | Plot / list the rules |
-| `decision_tree(cost_complexity, tree_depth, min_n)` | tidymodels specification (`set_engine("rpart")`) |
-| `select_by_one_std_err()` | 1-SE rule for any tuning result |
+| `rpart.control(cp, maxdepth, minsplit)` | Tuning parameters of a tree |
+| `tune_cv(grid, data, fold, fit_tree)` | Cross-validate every row of a grid (course helper) |
 
 - Trees split the data greedily with the question that most reduces impurity.
 - Big trees overfit; **pruning** trades a little bias for much less variance.
@@ -519,5 +505,5 @@ length(unique(var_sets))
 
 - James, Witten, Hastie & Tibshirani, *An Introduction to Statistical Learning* (2e), chapter 8, <https://www.statlearning.com>
 - Therneau & Atkinson, *An Introduction to Recursive Partitioning Using the RPART Routines* (rpart vignette), <https://cran.r-project.org/package=rpart>
-- Kuhn & Silge, *Tidy Modeling with R*, chapters on tuning, <https://www.tmwr.org>
+- Breiman, Friedman, Olshen & Stone, *Classification and Regression Trees*, Wadsworth, 1984
 :::

@@ -1,7 +1,7 @@
 ---
 title: "Macchine a vettori di supporto (SVM)"
 subtitle: "Separare le classi con la strada più larga possibile — e curvare la strada con i kernel"
-description: "L'idea del margine massimo, i margini morbidi e il parametro di costo, la hinge loss, i kernel lineare, polinomiale e RBF mostrati su dati simulati bidimensionali, perché i predittori vanno normalizzati, l'ottimizzazione di una SVM con kernel RBF con tidymodels e kernlab, una corretta suddivisione di validazione e le cautele sulle probabilità delle SVM (Platt scaling)."
+description: "L'idea del margine massimo, i margini morbidi e il parametro di costo, la hinge loss, i kernel lineare, polinomiale e RBF mostrati su dati simulati bidimensionali, perché i predittori vanno normalizzati, l'ottimizzazione di una SVM con kernel RBF con kernlab, una corretta suddivisione di validazione e le cautele sulle probabilità delle SVM (Platt scaling)."
 ---
 
 ::: {.lesson-meta}
@@ -15,9 +15,9 @@ Al termine di questa lezione sarai in grado di:
 
 - spiegare l'idea del **margine massimo** e individuare i **vettori di supporto** in un grafico;
 - descrivere il **margine morbido** (*soft margin*) e il ruolo del parametro di **costo** $C$, e scrivere la **hinge loss**;
-- spiegare che cosa fa un **kernel** e come `cost` e `rbf_sigma` cambiano la frontiera di decisione di una SVM con kernel RBF;
+- spiegare che cosa fa un **kernel** e come `C` e `sigma` cambiano la frontiera di decisione di una SVM con kernel RBF;
 - spiegare perché i predittori vanno **normalizzati**, e costruire una corretta suddivisione in insiemi di **addestramento / validazione / test**;
-- ottimizzare una SVM con kernel RBF con `svm_rbf()` e `kernlab` in tidymodels, e interpretare con cautela le sue stime di probabilità.
+- ottimizzare una SVM con kernel RBF con `kernlab::ksvm()`, e interpretare con cautela le sue stime di probabilità.
 :::
 
 ```{r}
@@ -28,12 +28,10 @@ source(here::here("_common.R"))
 
 ```{r}
 #| label: packages
-library(tidymodels)
-library(kernlab)   # motore per le macchine a vettori di supporto
+library(kernlab)   # macchine a vettori di supporto
+library(ggplot2)
+# (anche kernlab ha una funzione alpha(): carichiamo ggplot2 per ultimo)
 
-# tidymodels carica modeldata, il cui `penguins` (con nomi di colonna
-# diversi) maschererebbe quello di R base: usiamo la versione integrata in R.
-penguins <- datasets::penguins
 ```
 
 ## 1. Perché le macchine a vettori di supporto?
@@ -236,11 +234,11 @@ table(ring$class)
 
 Nessuna retta separa le classi. Ma se aggiungessimo la variabile $z = x_1^2 + x_2^2$, una semplice soglia su $z$ lo farebbe. Un **kernel** ottiene questo tipo di ampliamento dello spazio delle variabili in modo **implicito**: una SVM ha bisogno solo dei prodotti scalari tra osservazioni (vedi Per approfondire sopra), e una funzione kernel $K(x, x')$ sostituisce il prodotto scalare $x^\top x'$ con una similarità calcolata in uno spazio più ricco — senza mai costruire quello spazio.
 
-| Kernel | $K(x, x')$ | parsnip | Parametri da ottimizzare |
+| Kernel | $K(x, x')$ | in `ksvm()` | Parametri da ottimizzare |
 |---|---|---|---|
-| Lineare | $x^\top x'$ | `svm_linear()` | `cost` |
-| Polinomiale | $(\text{scale}\cdot x^\top x' + \text{offset})^{d}$ | `svm_poly()` | `cost`, `degree`, `scale_factor` |
-| Funzione a base radiale (RBF, gaussiano) | $\exp(-\sigma \lVert x - x'\rVert^2)$ | `svm_rbf()` | `cost`, `rbf_sigma` |
+| Lineare | $x^\top x'$ | `"vanilladot"` | `C` |
+| Polinomiale | $(\text{scale}\cdot x^\top x' + \text{offset})^{d}$ | `"polydot"` | `C`, `degree`, `scale`, `offset` |
+| Funzione a base radiale (RBF, gaussiano) | $\exp(-\sigma \lVert x - x'\rVert^2)$ | `"rbfdot"` | `C`, `sigma` |
 
 Il kernel RBF misura quanto due punti sono vicini: 1 per punti identici, con decadimento verso 0 all'aumentare della distanza. $\sigma$ controlla **quanto velocemente** decade:
 
@@ -252,37 +250,35 @@ round(outer(distances, c(sigma_0.1 = 0.1, sigma_1 = 1, sigma_10 = 10), rbf),
       3)
 ```
 
-Con $\sigma = 10$ due punti a distanza 1 sono già quasi "non correlati" (similarità `r signif(rbf(1, 10), 2)`): ogni punto di addestramento influenza solo il suo immediato intorno, e la frontiera può essere molto ondulata. Con $\sigma = 0.1$ anche punti lontani sono simili, e la frontiera è liscia, quasi lineare. (Alcuni software, ad es. `e1071`, chiamano questo parametro `gamma`; kernlab e parsnip lo chiamano `sigma` / `rbf_sigma`.)
+Con $\sigma = 10$ due punti a distanza 1 sono già quasi "non correlati" (similarità `r signif(rbf(1, 10), 2)`): ogni punto di addestramento influenza solo il suo immediato intorno, e la frontiera può essere molto ondulata. Con $\sigma = 0.1$ anche punti lontani sono simili, e la frontiera è liscia, quasi lineare. (Alcuni software, ad es. `e1071`, chiamano questo parametro `gamma`; kernlab lo chiama `sigma`.)
 
 Per *vedere* una frontiera di decisione, prevediamo la classe su una fitta griglia di punti che copre il piano e coloriamo la griglia:
 
 ```{r}
 #| label: grid-helper
-grid_2d <- tidyr::expand_grid(x1 = seq(-2, 2, length.out = 120),
-                              x2 = seq(-2, 2, length.out = 120))
-boundary <- function(spec, label) {
-  fitted <- fit(spec, class ~ x1 + x2, data = ring)
-  grid_2d |>
-    mutate(.pred_class = predict(fitted, new_data = grid_2d)$.pred_class,
-           model = label)
+grid_2d <- expand.grid(x1 = seq(-2, 2, length.out = 120),
+                       x2 = seq(-2, 2, length.out = 120))
+boundary <- function(label, ...) {
+  model <- ksvm(class ~ x1 + x2, data = ring, scaled = FALSE, ...)
+  cbind(grid_2d, predicted = predict(model, grid_2d), model = label)
 }
+
 ```
 
 ```{r}
 #| label: fig-kernels
-#| fig-cap: "Regioni di decisione di tre SVM con cost = 1 sui dati ad anello: lineare, polinomiale di grado 2 e RBF (sigma = 1)."
+#| fig-cap: "Regioni di decisione di tre SVM con C = 1 sui dati ad anello: lineare, polinomiale di grado 2 e RBF (sigma = 1)."
 #| fig-width: 9
 #| fig-height: 3.8
-kernel_fits <- bind_rows(
-  boundary(svm_linear(cost = 1) |> set_engine("kernlab") |>
-             set_mode("classification"), "lineare"),
-  boundary(svm_poly(cost = 1, degree = 2) |> set_engine("kernlab") |>
-             set_mode("classification"), "polinomiale (grado 2)"),
-  boundary(svm_rbf(cost = 1, rbf_sigma = 1) |> set_engine("kernlab") |>
-             set_mode("classification"), "RBF (sigma = 1)")
+kernel_fits <- rbind(
+  boundary("lineare", kernel = "vanilladot", kpar = list(), C = 1),
+  boundary("polinomiale (grado 2)", kernel = "polydot",
+           kpar = list(degree = 2, scale = 1, offset = 1), C = 1),
+  boundary("RBF (sigma = 1)", kernel = "rbfdot", kpar = list(sigma = 1), C = 1)
 )
 ggplot(kernel_fits, aes(x1, x2)) +
-  geom_raster(aes(fill = .pred_class), alpha = 0.35) +
+  geom_raster(aes(fill = predicted), alpha = 0.35) +
+
   geom_point(data = ring, aes(colour = class), size = 1) +
   facet_wrap(~ model) +
   coord_equal() +
@@ -292,27 +288,24 @@ ggplot(kernel_fits, aes(x1, x2)) +
 
 La SVM lineare può tracciare solo una frontiera rettilinea, che non può racchiudere la classe interna: qualunque retta scelga, molti punti finiscono dal lato sbagliato. Un polinomio di grado 2 può rappresentare ellissi, il che si adatta a questo problema; il kernel RBF può rappresentare quasi qualsiasi forma.
 
-### Che cosa fanno `cost` e `rbf_sigma`
+### Che cosa fanno `C` e `sigma`
 
 ```{r}
 #| label: fig-cost-sigma
-#| fig-cap: "SVM con kernel RBF sui dati ad anello per tre valori di cost (colonne) e di rbf_sigma (righe). Sigma grande e costo grande danno frontiere ondulate e sovradattate; valori piccoli danno frontiere lisce."
+#| fig-cap: "SVM con kernel RBF sui dati ad anello per tre valori di C (colonne) e di sigma (righe). Sigma grande e costo grande danno frontiere ondulate e sovradattate; valori piccoli danno frontiere lisce."
 #| fig-width: 9
 #| fig-height: 8.5
-settings <- tidyr::expand_grid(cost = c(0.1, 10, 1000),
-                               rbf_sigma = c(0.1, 1, 20))
-rbf_fits <- purrr::pmap(settings, \(cost, rbf_sigma) {
-  spec <- svm_rbf(cost = cost, rbf_sigma = rbf_sigma) |>
-    set_engine("kernlab") |>
-    set_mode("classification")
-  boundary(spec, "rbf") |> mutate(cost = cost, rbf_sigma = rbf_sigma)
-}) |>
-  bind_rows()
+settings <- expand.grid(C = c(0.1, 10, 1000), sigma = c(0.1, 1, 20))
+rbf_fits <- do.call(rbind, Map(\(C, sigma) {
+  cbind(boundary("rbf", kernel = "rbfdot", kpar = list(sigma = sigma), C = C),
+        C = C, sigma = sigma)
+}, settings$C, settings$sigma))
 
 ggplot(rbf_fits, aes(x1, x2)) +
-  geom_raster(aes(fill = .pred_class), alpha = 0.35) +
+  geom_raster(aes(fill = predicted), alpha = 0.35) +
+
   geom_point(data = ring, aes(colour = class), size = 0.7) +
-  facet_grid(rbf_sigma ~ cost, labeller = label_both) +
+  facet_grid(sigma ~ C, labeller = label_both) +
   coord_equal() +
   labs(x = expression(x[1]), y = expression(x[2]), fill = "Prevista",
        colour = "Osservata")
@@ -321,8 +314,8 @@ ggplot(rbf_fits, aes(x1, x2)) +
 ::: {.callout-tip .read-output}
 ## Come leggere questo output
 
-- **`rbf_sigma`** (righe) fissa la **portata** di ogni punto di addestramento. $\sigma$ piccolo (riga in alto): ogni punto influenza una regione ampia, la frontiera è liscia — con $\sigma = 0.1$ e costo piccolo può essere troppo liscia per catturare l'anello. $\sigma$ grande (riga in basso): ogni punto ha una minuscola regione di influenza, e la frontiera forma isole attorno ai singoli punti — sovradattamento classico.
-- **`cost`** (colonne) fissa quanto la SVM si sforza di classificare correttamente ogni punto di addestramento. Costo grande con $\sigma$ grande (in basso a destra) è la combinazione più flessibile e più sovradattata.
+- **`sigma`** (righe) fissa la **portata** di ogni punto di addestramento. $\sigma$ piccolo (riga in alto): ogni punto influenza una regione ampia, la frontiera è liscia — con $\sigma = 0.1$ e costo piccolo può essere troppo liscia per catturare l'anello. $\sigma$ grande (riga in basso): ogni punto ha una minuscola regione di influenza, e la frontiera forma isole attorno ai singoli punti — sovradattamento classico.
+- **`C`** (colonne) fissa quanto la SVM si sforza di classificare correttamente ogni punto di addestramento. Costo grande con $\sigma$ grande (in basso a destra) è la combinazione più flessibile e più sovradattata.
 - I due parametri interagiscono, ed è per questo che si **ottimizzano insieme** su una griglia.
 :::
 
@@ -339,7 +332,7 @@ dist(peng[1:3, c("bill_len", "body_mass")])
 dist(scale(peng[, c("bill_len", "body_mass")])[1:3, ])
 ```
 
-Sulla scala grezza, le distanze sono essenzialmente differenze di massa corporea: una differenza di 50 g conta quanto una differenza di 50 mm nella lunghezza del becco, che sarebbe enorme. Dopo aver standardizzato ciascuna variabile (media 0, DS 1), entrambe contribuiscono su basi confrontabili. Per le SVM (e per k-NN, la regressione penalizzata, le reti neurali) la **normalizzazione fa parte del modello** e — come sempre — va appresa sui dati di addestramento all'interno della recipe, con `step_normalize()`. (kernlab standardizza internamente per impostazione predefinita, ma altri motori no; tieni il passaggio nella recipe così il workflow non dipende da un'impostazione predefinita del motore.)
+Sulla scala grezza, le distanze sono essenzialmente differenze di massa corporea: una differenza di 50 g conta quanto una differenza di 50 mm nella lunghezza del becco, che sarebbe enorme. Dopo aver standardizzato ciascuna variabile (media 0, DS 1), entrambe contribuiscono su basi confrontabili. Per le SVM (e per k-NN, la regressione penalizzata, le reti neurali) la **normalizzazione fa parte del modello** e — come sempre — va appresa sui dati di addestramento e poi applicata ai dati di test. (`ksvm()` lo fa da sola per impostazione predefinita, `scaled = TRUE`. Nella sezione 7 lo facciamo esplicitamente, per vedere da dove vengono i numeri.)
 
 ## 6. Una corretta suddivisione di validazione
 
@@ -363,117 +356,106 @@ idx_valid <- sample(setdiff(seq_len(n_rows), idx_train), 10)
 sum(idx_valid %in% idx_train)
 ```
 
-In tidymodels, `initial_validation_split()` fa per noi la suddivisione in tre parti, stratificata, senza alcuna possibilità di sovrapposizione. Usiamo la stessa preparazione dei dati del Titanic della [lezione sul flusso di lavoro del machine learning](44-ml-workflow.qmd):
+Per dividere un insieme di dati in tre parti stratificate, usa due volte la funzione della lezione 44: una per estrarre le righe di addestramento, e un'altra sulle righe rimaste. Usiamo la stessa preparazione dei dati del Titanic della [lezione sul flusso di lavoro del machine learning](44-ml-workflow.qmd):
 
 ```{r}
-#| label: titanic-data
-titanic <- readr::read_csv(data_path("titanic_data.csv"),
-                           na = c("", "NA", "?"), show_col_types = FALSE) |>
-  select(survived, pclass, sex, age, sibsp, parch, fare, embarked) |>
-  mutate(
-    survived = factor(survived, levels = c(1, 0), labels = c("yes", "no")),
-    pclass   = factor(pclass, levels = 1:3, labels = c("1st", "2nd", "3rd")),
-    sex      = factor(sex),
-    embarked = factor(embarked)
-  )
-```
+#| label: three-way
+source(here::here("R", "ml_helpers.R"))
+titanic <- read_titanic(data_path("titanic_data.csv"))
+y <- titanic$survived
 
-```{r}
-#| label: validation-split
 set.seed(2026)
-titanic_val_split <- initial_validation_split(titanic, prop = c(0.6, 0.2),
-                                              strata = survived)
-c(train = nrow(training(titanic_val_split)),
-  validation = nrow(validation(titanic_val_split)),
-  test = nrow(testing(titanic_val_split)),
-  total = nrow(titanic))
-titanic_val <- validation_set(titanic_val_split)
+rows_train <- stratified_split(y, prop = 0.6)
+rows_left  <- setdiff(seq_along(y), rows_train)
+rows_valid <- rows_left[stratified_split(y[rows_left], prop = 0.5)]
+rows_test  <- setdiff(rows_left, rows_valid)
+c(train = length(rows_train), validation = length(rows_valid),
+  test = length(rows_test), total = nrow(titanic))
+anyDuplicated(c(rows_train, rows_valid, rows_test))   # 0: nessuna sovrapposizione
 ```
 
-`validation_set()` trasforma la suddivisione in un oggetto di ricampionamento con un solo "fold" (addestramento sulla parte di training, valutazione sulla parte di validazione) che si può passare a `tune_grid()` esattamente come i fold di convalida incrociata. Un singolo insieme di validazione è veloce e semplice, ma rumoroso con poche centinaia di righe. Per l'analisi principale manteniamo, come nelle lezioni precedenti, la **suddivisione 75/25 addestramento–test con convalida incrociata a 5 fold** sull'insieme di addestramento, così che i risultati siano confrontabili con gli altri modelli; l'Esercizio 5 usa l'insieme di validazione.
+Un singolo insieme di validazione è veloce e semplice, ma rumoroso con poche centinaia di righe (l'Esercizio 5 mostra quanto). Per l'analisi principale manteniamo, come nelle lezioni precedenti, la **suddivisione 75/25 addestramento–test con CV a 5 gruppi** sull'insieme di addestramento, così che i risultati siano confrontabili con gli altri modelli.
 
 ```{r}
 #| label: titanic-split
 set.seed(2026)
-titanic_split <- initial_split(titanic, prop = 0.75, strata = survived)
-titanic_train <- training(titanic_split)
-titanic_test  <- testing(titanic_split)
+in_train <- stratified_split(titanic$survived, prop = 0.75)
+titanic_train <- titanic[in_train, ]
+titanic_test  <- titanic[-in_train, ]
 set.seed(2026)
-titanic_folds <- vfold_cv(titanic_train, v = 5, strata = survived)
-titanic_metrics <- metric_set(roc_auc, accuracy, sensitivity, specificity,
-                              brier_class, mn_log_loss)
+fold <- stratified_folds(titanic_train$survived, v = 5)
 ```
 
 ## 7. Ottimizzare una SVM con kernel RBF sul Titanic
 
-La recipe della lezione 44 fa già ciò di cui una SVM ha bisogno: imputa, applica il logaritmo a `fare`, crea variabili dummy e **normalizza**.
+Prima della stima una SVM ha bisogno di quattro passi: riempire i valori mancanti, prendere il logaritmo di `fare`, trasformare i fattori in variabili dummy e **standardizzare**. Mediane, medie e DS si imparano da `train` e si applicano a `test`:
 
 ```{r}
-#| label: svm-recipe
-titanic_rec <- recipe(survived ~ ., data = titanic_train) |>
-  step_impute_median(all_numeric_predictors()) |>
-  step_impute_mode(all_nominal_predictors()) |>
-  step_log(fare, offset = 1) |>
-  step_dummy(all_nominal_predictors()) |>
-  step_normalize(all_numeric_predictors())
+#| label: fit-svm
+design <- function(data) {
+  model.matrix(~ pclass + sex + age + sibsp + parch + log1p(fare) + embarked,
+               data = data)[, -1]
+}
+train_svm <- function(train, test, ...) {
+  fill <- learn_fill(train)
+  x_train <- scale(design(fill_na(train, fill)))
+  x_test  <- scale(design(fill_na(test, fill)),
+                   center = attr(x_train, "scaled:center"),
+                   scale  = attr(x_train, "scaled:scale"))
+  set.seed(48)
+  model <- ksvm(x_train, train$survived, scaled = FALSE, prob.model = TRUE, ...)
+  list(model = model, x_test = x_test)
+}
+fit_svm <- function(train, test, C, sigma) {
+  s <- train_svm(train, test, kernel = "rbfdot",
+                 kpar = list(sigma = sigma), C = C)
+  predict(s$model, s$x_test, type = "probabilities")[, "yes"]
+}
 ```
-
-```{r}
-#| label: svm-spec
-svm_spec <- svm_rbf(cost = tune(), rbf_sigma = tune()) |>
-  set_engine("kernlab") |>
-  set_mode("classification")
-
-svm_wf <- workflow() |>
-  add_recipe(titanic_rec) |>
-  add_model(svm_spec)
-
-svm_grid <- grid_regular(cost(range = c(-2, 8)),
-                         rbf_sigma(range = c(-3, 0)),
-                         levels = 4)
-svm_grid
-```
-
-L'intervallo di `cost()` è dato sulla scala **log2** (da $2^{-2}$ a $2^{8}$) e quello di `rbf_sigma()` sulla scala **log10** (da $10^{-3}$ a $1$): `grid_regular()` distanzia i valori in modo uniforme su quelle scale, che è ciò che vogliamo per parametri che agiscono in modo moltiplicativo.
 
 ```{r}
 #| label: svm-tune
-set.seed(2026)
-svm_res <- tune_grid(svm_wf, resamples = titanic_folds, grid = svm_grid,
-                     metrics = titanic_metrics)
+svm_grid <- expand.grid(C = 2^c(-2, 1, 4, 8), sigma = 10^(-3:0))
+svm_cv <- tune_cv(svm_grid, titanic_train, fold, fit_svm)
 ```
+
+I valori di `C` sono potenze di 2 e quelli di `sigma` potenze di 10: passi uguali su **scala logaritmica**, che è ciò che vogliamo per parametri che agiscono in modo moltiplicativo.
 
 ```{r}
 #| label: fig-svm-tune
-#| fig-cap: "ROC AUC in convalida incrociata delle SVM con kernel RBF per cost e rbf_sigma."
-autoplot(svm_res, metric = "roc_auc")
+#| fig-cap: "AUC in convalida incrociata delle SVM con kernel RBF per C e sigma."
+ggplot(svm_cv, aes(C, roc_auc, colour = factor(sigma))) +
+  geom_line(linewidth = 1) +
+  geom_point() +
+  scale_x_log10() +
+  labs(x = "C (scala logaritmica)", y = "AUC in convalida incrociata",
+       colour = "sigma")
 ```
 
 ```{r}
 #| label: svm-best
-show_best(svm_res, metric = "roc_auc", n = 5)
-best_svm <- select_best(svm_res, metric = "roc_auc")
-best_svm
+head(svm_cv[order(-svm_cv$roc_auc), ], 5)
+best_svm <- svm_cv[which.max(svm_cv$roc_auc), ]
 ```
 
 ::: {.callout-tip .read-output}
 ## Come leggere questo output
 
-- Ogni linea corrisponde a un valore di `rbf_sigma`; l'asse x è `cost` (scala logaritmica). Un $\sigma$ molto grande combinato con un costo grande dà tipicamente l'AUC **peggiore**: la frontiera si avvolge attorno ai singoli passeggeri (sezione 4).
-- La combinazione selezionata è cost = `r signif(best_svm$cost, 3)` e rbf_sigma = `r signif(best_svm$rbf_sigma, 3)`. Come al solito, controlla in `show_best()` se altre combinazioni sono entro un errore standard.
+- Ogni linea è un valore di `sigma`. Con $\sigma = 1$ l'AUC è la più bassa e scende al crescere di `C`: la frontiera si avvolge attorno ai singoli passeggeri (sezione 4).
+- La combinazione selezionata è `C` = `r signif(best_svm$C, 3)` e `sigma` = `r signif(best_svm$sigma, 3)`: una frontiera molto liscia, quasi lineare. Molte combinazioni sono entro un errore standard (`r round(best_svm$std_err, 3)`).
+- Il Brier score racconta un'altra storia: confronta la colonna `brier` della riga migliore con il valore più piccolo della tabella (`r round(min(svm_cv$brier), 3)`). La combinazione che ordina meglio non dà le probabilità migliori. La prossima sezione spiega perché.
 :::
 
 ```{r}
 #| label: svm-final
-svm_final <- svm_wf |>
-  finalize_workflow(best_svm) |>
-  last_fit(titanic_split, metrics = titanic_metrics)
-collect_metrics(svm_final)
+svm_prob <- fit_svm(titanic_train, titanic_test,
+                    C = best_svm$C, sigma = best_svm$sigma)
+round(class_metrics(titanic_test$survived, svm_prob), 3)
 ```
 
 ## 8. Probabilità da una SVM: il Platt scaling
 
-Una SVM produce un **valore di decisione** $f(x)$, non una probabilità. Per riportare una probabilità (e calcolare la ROC AUC, il Brier score o la log-loss), kernlab — chiamato da parsnip con `prob.model = TRUE` in modalità di classificazione — usa il **Platt scaling**: adatta una regressione logistica della classe sui valori di decisione,
+Una SVM produce un **valore di decisione** $f(x)$, non una probabilità. Per riportare una probabilità (e calcolare la ROC AUC, il Brier score o la log-loss), `ksvm()` con `prob.model = TRUE` usa il **Platt scaling**: adatta una regressione logistica della classe sui valori di decisione,
 $$
 \hat P(y = 1 \mid x) = \frac{1}{1 + \exp(A\, f(x) + B)},
 $$
@@ -481,15 +463,18 @@ con $A$ e $B$ stimati su valori di decisione ottenuti da una convalida incrociat
 
 Questo ha conseguenze pratiche:
 
-1. **Costo aggiuntivo e casualità.** La convalida incrociata interna addestra la SVM altre volte e usa numeri casuali che, come avverte la documentazione di parsnip per il motore kernlab, non sono controllati da `set.seed()` di R: le probabilità possono differire leggermente da un'esecuzione all'altra.
-2. **Classe e probabilità possono non concordare.** La classe prevista deriva dal segno di $f(x)$, la probabilità dalla sigmoide; per i punti vicini alla frontiera, `.pred_class` può essere "yes" mentre `.pred_yes` è sotto 0.5. Contiamo tali casi sull'insieme di test:
+1. **Costo aggiuntivo e casualità.** La convalida incrociata interna addestra la SVM altre volte e divide i dati a caso: per questo `train_svm()` chiama `set.seed()`.
+2. **Classe e probabilità possono non concordare.** La classe prevista deriva dal segno di $f(x)$, la probabilità dalla sigmoide; vicino alla frontiera la classe può essere "yes" mentre la probabilità è sotto 0.5. Contiamo questi casi sull'insieme di test:
 
 ```{r}
 #| label: platt-agree
-collect_predictions(svm_final) |>
-  mutate(agree = (.pred_yes > 0.5) == (.pred_class == "yes")) |>
-  count(agree)
+s <- train_svm(titanic_train, titanic_test, kernel = "rbfdot",
+               kpar = list(sigma = best_svm$sigma), C = best_svm$C)
+table(classe = predict(s$model, s$x_test),
+      probabilita_oltre_0.5 = svm_prob > 0.5)
 ```
+
+Qui non concordano per `r sum((predict(s$model, s$x_test) == "yes") != (svm_prob > 0.5))` passeggeri su `r length(svm_prob)`. Con altri dati o parametri potresti trovarne: decidi prima quale dei due userai.
 
 3. **La calibrazione è valida quanto la sigmoide.** Con insiemi di dati piccoli, o quando una sigmoide non descrive la relazione tra $f(x)$ e le probabilità vere, le probabilità possono essere mal calibrate. Se ti servono probabilità ben calibrate, controlla un grafico di calibrazione ([lezione 49](49-model-comparison.qmd)) oppure preferisci un modello che stimi direttamente le probabilità.
 
@@ -512,11 +497,11 @@ Poiché qui i valori di decisione sono calcolati sugli stessi dati (la SVM è st
 ::: {.callout-warning .pitfall}
 ## Errori comuni
 
-1. **Dimenticare di normalizzare.** Le distanze, e quindi le SVM, sono dominate dai predittori con la scala più grande. Metti `step_normalize()` nella recipe.
-2. **Costruire a mano un insieme di validazione con errori di indice.** `n[-idx]` su uno scalare `n` non restituisce le righe rimanenti. Usa `initial_validation_split()` (oppure `setdiff(seq_len(n), idx)`).
-3. **Ottimizzare `cost` e `rbf_sigma` su scale lineari.** Entrambi agiscono in modo moltiplicativo; usa griglie su scala logaritmica (come fanno per impostazione predefinita `cost()` e `rbf_sigma()`).
+1. **Dimenticare di normalizzare.** Le distanze, e quindi le SVM, sono dominate dai predittori con la scala più grande. Standardizza con le medie e le DS dei dati di addestramento.
+2. **Costruire a mano un insieme di validazione con errori di indice.** `n[-idx]` su uno scalare `n` non restituisce le righe rimanenti. Usa `setdiff(seq_len(n), idx)` e controlla che non ci siano sovrapposizioni.
+3. **Ottimizzare `C` e `sigma` su scale lineari.** Entrambi agiscono in modo moltiplicativo; usa griglie su scala logaritmica.
 4. **Leggere le probabilità delle SVM come calibrate.** Derivano dal Platt scaling; controlla la calibrazione, e ricorda che classe e probabilità possono non concordare.
-5. **Aspettarsi che le SVM scalino a $n$ molto grandi.** Le SVM con kernel richiedono in qualche forma la matrice kernel $n \times n$; il tempo di addestramento cresce all'incirca tra $n^2$ e $n^3$. Per centinaia di migliaia di righe, usa SVM lineari (ad es. il motore `"LiblineaR"`) o altri modelli.
+5. **Aspettarsi che le SVM scalino a $n$ molto grandi.** Le SVM con kernel richiedono in qualche forma la matrice kernel $n \times n$; il tempo di addestramento cresce all'incirca tra $n^2$ e $n^3$. Per centinaia di migliaia di righe, usa SVM lineari (ad es. il pacchetto `LiblineaR`) o altri modelli.
 6. **Chiamare "curva di apprendimento" un punteggio di convalida incrociata stampato.** Una curva di apprendimento mette in grafico l'errore rispetto alla dimensione dell'insieme di addestramento (o alle iterazioni di addestramento); una singola AUC in convalida incrociata non lo è.
 :::
 
@@ -529,13 +514,13 @@ I punti di addestramento sul bordo del margine o al suo interno (inclusi i punti
 :::
 
 ::: {.callout-note collapse="true" icon="false"}
-## Q2. Aumenti `cost` da 1 a 1000. Che cosa succede al margine, al numero di vettori di supporto e al rischio di sovradattamento?
+## Q2. Aumenti `C` da 1 a 1000. Che cosa succede al margine, al numero di vettori di supporto e al rischio di sovradattamento?
 
 Il margine diventa più stretto, di solito ci sono meno vettori di supporto, e la frontiera segue più da vicino i dati di addestramento: il rischio di sovradattamento aumenta (regolarizzazione più debole).
 :::
 
 ::: {.callout-note collapse="true" icon="false"}
-## Q3. In un kernel RBF, che cosa fa un `rbf_sigma` molto grande?
+## Q3. In un kernel RBF, che cosa fa un `sigma` molto grande?
 
 La similarità $\exp(-\sigma \lVert x - x' \rVert^2)$ scende quasi a zero anche per punti vicini, quindi ogni punto di addestramento influenza solo una regione minuscola. La frontiera diventa un insieme di isole attorno ai singoli punti: memorizza quasi i dati di addestramento e generalizza male.
 :::
@@ -586,9 +571,10 @@ Che cosa va storto, e quanto sarà grande l'insieme di test? Correggilo in due m
 ```r
 idx_valid <- sample(setdiff(seq_len(n), idx_train), floor(0.1 * n))
 ```
-oppure, con rsample (stratificato, e senza indici da sbagliare):
+oppure, stratificando sulla risposta `y`:
 ```r
-split3 <- initial_validation_split(df, prop = c(0.8, 0.1), strata = outcome)
+left <- setdiff(seq_len(n), idx_train)
+idx_valid <- left[stratified_split(y[left], prop = 0.5)]
 ```
 :::
 :::
@@ -610,31 +596,27 @@ sapply(pp, sd)
 :::
 
 ::: {.exercise}
-[★★★]{.stars} **Esercizio 5 — lineare contro RBF, e l'insieme di validazione.** (a) Usando `fit_resamples()` con `titanic_folds`, confronta una SVM lineare (`svm_linear(cost = 1)`, motore `kernlab`) con la SVM RBF ottimizzata (`finalize_workflow(svm_wf, best_svm)`). Il kernel non lineare vale la pena? (b) Ottimizza la SVM RBF sul singolo insieme di validazione `titanic_val` invece che sui fold. Ottieni gli stessi parametri migliori?
+[★★★]{.stars} **Esercizio 5 — lineare contro RBF, e un solo insieme di validazione.** (a) Scrivi `fit_linear()`, una SVM con kernel `"vanilladot"` e `C = 1`, e confronta la sua AUC in convalida incrociata con quella della SVM RBF ottimizzata. Il kernel non lineare vale la pena? (b) Supponi di avere *un solo* insieme di validazione. Per ogni gruppo, trova la combinazione di `svm_grid` con l'AUC migliore **solo su quel gruppo**. I cinque gruppi concordano?
 
 ::: {.callout-tip collapse="true"}
 ## Soluzione
 ```r
-lin_spec <- svm_linear(cost = 1) |>
-  set_engine("kernlab") |>
-  set_mode("classification")
-set.seed(2026)
-lin_res <- fit_resamples(workflow(titanic_rec, lin_spec),
-                         resamples = titanic_folds,
-                         metrics = metric_set(roc_auc, brier_class))
-set.seed(2026)
-rbf_res <- fit_resamples(finalize_workflow(svm_wf, best_svm),
-                         resamples = titanic_folds,
-                         metrics = metric_set(roc_auc, brier_class))
-bind_rows(linear = collect_metrics(lin_res),
-          rbf = collect_metrics(rbf_res), .id = "kernel")
+fit_linear <- function(train, test) {
+  s <- train_svm(train, test, kernel = "vanilladot", kpar = list(), C = 1)
+  predict(s$model, s$x_test, type = "probabilities")[, "yes"]
+}
+lin <- cv_scores(titanic_train$survived,
+                 cv_predict(titanic_train, fold, fit_linear), fold)
+cv_summary(lin)["roc_auc", ]
+best_svm
 
-set.seed(2026)
-svm_val_res <- tune_grid(svm_wf, resamples = titanic_val, grid = svm_grid,
-                         metrics = metric_set(roc_auc))
-select_best(svm_val_res, metric = "roc_auc")
+auc_by_fold <- mapply(\(C, sigma) {
+  p <- cv_predict(titanic_train, fold, fit_svm, C = C, sigma = sigma)
+  cv_scores(titanic_train$survived, p, fold)[, "roc_auc"]
+}, svm_grid$C, svm_grid$sigma)
+svm_grid[apply(auc_by_fold, 1, which.max), ]
 ```
-(a) Confronta la differenza nell'AUC media con gli errori standard: se il guadagno dell'RBF è circa un errore standard o meno, la SVM lineare più semplice è una scelta ragionevole. (b) I parametri migliori spesso differiscono: un solo insieme di validazione di circa 260 passeggeri dà un'AUC rumorosa per ogni candidato, e il "vincitore" può cambiare con la suddivisione. Con pochi dati, la convalida incrociata dà scelte più stabili. (Nota che `titanic_val_split` è una suddivisione casuale diversa da `titanic_split`, quindi il suo insieme di test non va mescolato a questa analisi.)
+(a) La SVM lineare arriva a circa 0.824 contro 0.857: un guadagno di più di due errori standard. Qui il kernel vale la pena, anche se la regressione logistica, anch'essa lineare, va quasi bene quanto la RBF (0.851): la hinge loss si concentra sui punti vicini alla frontiera e ordina meno bene gli altri. (b) I cinque gruppi **non** concordano: `C` va da 0.25 a 256. Un solo insieme di validazione di circa 200 passeggeri avrebbe dato una di queste risposte, senza alcun indizio che un'altra suddivisione avrebbe detto altro. La media sui gruppi dà una scelta più stabile.
 :::
 :::
 
@@ -644,16 +626,16 @@ select_best(svm_val_res, metric = "roc_auc")
 |---|---|
 | Margine, vettori di supporto | La strada più larga tra le classi; contano solo i punti su di essa o al suo interno |
 | Hinge loss $\max(0, 1 - y f(x))$ | Zero oltre il margine, lineare all'interno |
-| `cost` ($C$) | Prezzo delle violazioni del margine; grande = regolarizzazione più debole |
+| `C` ($C$) | Prezzo delle violazioni del margine; grande = regolarizzazione più debole |
 | Kernel $K(x, x')$ | Similarità che sostituisce $x^\top x'$; frontiere curve |
-| `rbf_sigma` ($\sigma$) | Portata di ogni punto nel kernel RBF; grande = ondulato |
-| `svm_linear()`, `svm_poly()`, `svm_rbf()` + `set_engine("kernlab")` | Specifiche SVM di tidymodels |
-| `step_normalize()` | Preprocessing essenziale per le SVM |
-| `initial_validation_split()`, `validation_set()` | Corretta suddivisione in tre parti |
+| `sigma` ($\sigma$) | Portata di ogni punto nel kernel RBF; grande = ondulato |
+| `ksvm(x, y, kernel, kpar, C, prob.model)` | Stima una SVM con kernlab |
+| `scale(test, center, scale)` con i valori di addestramento | Preprocessing essenziale per le SVM |
+| `setdiff(seq_along(y), rows_train)` | Le righe non ancora usate, per una corretta suddivisione in tre parti |
 | Platt scaling | Sigmoide che trasforma i valori di decisione in probabilità |
 
-- Una SVM massimizza il margine, bilanciando larghezza e violazioni tramite `cost`.
-- I kernel danno frontiere flessibili; `cost` e `rbf_sigma` vanno ottimizzati **insieme**, su scale logaritmiche.
+- Una SVM massimizza il margine, bilanciando larghezza e violazioni tramite `C`.
+- I kernel danno frontiere flessibili; `C` e `sigma` vanno ottimizzati **insieme**, su scale logaritmiche.
 - **Normalizza** i predittori, e costruisci gli insiemi di validazione con strumenti che non possano sovrapporsi.
 - Le probabilità delle SVM sono un passaggio di post-elaborazione (Platt scaling): controlla la loro calibrazione.
 
@@ -661,6 +643,5 @@ select_best(svm_val_res, metric = "roc_auc")
 ## Per saperne di più
 
 - James, Witten, Hastie & Tibshirani, *An Introduction to Statistical Learning* (2e), capitolo 9, <https://www.statlearning.com>
-- Kuhn & Silge, *Tidy Modeling with R*, <https://www.tmwr.org>
 - Karatzoglou, Smola, Hornik & Zeileis, "kernlab – An S4 Package for Kernel Methods in R", *Journal of Statistical Software* 11(9), 2004, <https://www.jstatsoft.org/v11/i09/>
 :::

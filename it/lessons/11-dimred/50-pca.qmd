@@ -30,12 +30,6 @@ source(here::here("_common.R"))
 #| label: packages
 library(dplyr)
 library(ggplot2)
-library(tidymodels)   # rsample, recipes, parsnip, workflows, yardstick
-
-# tidymodels carica modeldata, il cui `penguins` (con nomi di colonna
-# diversi) maschererebbe quello di base R: assicuriamoci di usare la
-# versione incorporata in R.
-penguins <- datasets::penguins
 ```
 
 ## 1. Perché ridurre le dimensioni?
@@ -380,41 +374,30 @@ test_pcs  <- predict(pca_train, newdata = peng[-idx, -1])
 head(round(test_pcs[, 1:2], 2), 3)
 ```
 
-Con tidymodels, `step_pca()` dentro una recipe se ne occupa automaticamente: la recipe viene stimata (`prep()`) solo sui dati di addestramento, ogni volta — anche all'interno di ciascun fold della convalida incrociata.
+In un'analisi predittiva questo avviene dentro una funzione che impara da `train` e prevede `test`, così da essere ripetuto in ogni fold della convalida incrociata ([lezione 44](../10-ml/44-ml-workflow.qmd)). Eccone una: PCA, poi un classificatore 5-nearest-neighbour sulle prime `n_comp` componenti.
 
 ```{r}
-#| label: pca-recipe
+#| label: pca-knn
+pca_knn <- function(train, test, n_comp) {
+  pca <- prcomp(train[, -1], scale. = TRUE)          # imparata su train
+  class::knn(train = predict(pca, train[, -1])[, 1:n_comp, drop = FALSE],
+             test  = predict(pca, test[, -1])[, 1:n_comp, drop = FALSE],
+             cl = train$species, k = 5)
+}
+
 set.seed(123)
-peng_split <- initial_split(peng, prop = 0.75, strata = species)
-peng_train <- training(peng_split)
-peng_test  <- testing(peng_split)
-
-pca_rec <- recipe(species ~ ., data = peng_train) |>
-  step_normalize(all_numeric_predictors()) |>
-  step_pca(all_numeric_predictors(), num_comp = 2)
-
-knn_spec <- nearest_neighbor(neighbors = 5) |>
-  set_engine("kknn") |>              # richiede il pacchetto kknn
-  set_mode("classification")
-
-pca_wf  <- workflow(pca_rec, knn_spec)
-pca_fit <- fit(pca_wf, data = peng_train)
-
-augment(pca_fit, new_data = peng_test) |>
-  accuracy(truth = species, estimate = .pred_class)
+fold <- sample(rep(1:5, length.out = nrow(peng)))
+accuracy <- sapply(1:4, \(n_comp) {
+  hit <- lapply(1:5, \(k) {
+    test <- peng[fold == k, ]
+    pca_knn(peng[fold != k, ], test, n_comp) == test$species
+  })
+  mean(unlist(hit))
+})
+round(setNames(accuracy, paste(1:4, "PC")), 3)
 ```
 
-Puoi ispezionare i pesi appresi sui dati di addestramento con `tidy()`:
-
-```{r}
-#| label: pca-tidy
-prep(pca_rec) |>
-  tidy(number = 2) |>                # il 2° passo = step_pca
-  filter(component %in% c("PC1", "PC2"))
-```
-
-Per scegliere il numero di componenti ai fini della previsione, imposta `num_comp = tune()` e ottimizzalo con la convalida incrociata come qualsiasi altro iperparametro.
-
+Il numero di componenti è un parametro da ottimizzare come gli altri, scelto con la convalida incrociata. Nota che risponde a una domanda diversa dallo scree plot: non "quanta varianza si conserva?" ma "quanto bene *prevediamo* la specie?". Una componente con poca varianza può comunque essere utile per la previsione, e la prima non è necessariamente la più utile.
 ::: {.callout-note .deeper collapse="true"}
 ## Per approfondire: la PCA tramite decomposizione ai valori singolari
 
@@ -449,7 +432,7 @@ all.equal(abs(s$u %*% diag(s$d)), abs(unname(pca_iris$x)))  # punteggi
 1. **Dimenticare di standardizzare** variabili misurate in unità diverse: la variabile con i numeri più grandi si prende PC1.
 2. **Applicare la regola di Kaiser a dati non standardizzati**, o trattare "autovalore > 1" come una legge. Confronta più criteri; l'analisi parallela è più affidabile.
 3. **Interpretare il segno di una componente** ("PC1 è negativa, quindi i fiori sono piccoli"). I segni sono arbitrari; interpreta lo schema.
-4. **Eseguire la PCA su tutti i dati prima di dividerli** per un modello predittivo (leakage). Metti `step_pca()` in una recipe, oppure usa `predict()` su una PCA stimata sul training set.
+4. **Eseguire la PCA su tutti i dati prima di dividerli** per un modello predittivo (leakage). Usa `predict()` su una PCA stimata sul training set, dentro ogni fold.
 5. **Passare colonne non numeriche o `NA`** a `prcomp()`. Seleziona le colonne numeriche e gestisci prima i dati mancanti (`prcomp()` si ferma con "infinite or missing values in 'x'").
 6. **Aspettarsi che la PCA trovi dei gruppi.** La PCA massimizza la varianza; i gruppi possono o no allinearsi con le prime componenti. Inoltre è **lineare**: le strutture curve richiedono altri strumenti ([t-SNE e UMAP](54-tsne-umap.qmd)).
 :::
@@ -584,7 +567,7 @@ Sia Kaiser sia l'analisi parallela tengono **due** componenti (PC1 + PC2 ≈ 84%
 | `pca$x` | punteggi (scores: coordinate delle osservazioni) |
 | `biplot(pca)` | punteggi e variabili in un unico grafico |
 | `predict(pca, newdata)` | proietta nuovi dati con la trasformazione del *training* |
-| `step_pca()` | PCA dentro una recipe di tidymodels (niente leakage) |
+| `predict(pca, newdata)` | Punteggi di nuovi dati con i loadings del training (niente leakage) |
 
 - Una componente principale è la **direzione di massima varianza**; la successiva è perpendicolare e raccoglie ciò che resta.
 - **Standardizza** quando le variabili hanno unità diverse.
@@ -596,6 +579,5 @@ Sia Kaiser sia l'analisi parallela tengono **due** componenti (PC1 + PC2 ≈ 84%
 ## Per saperne di più
 
 - James, Witten, Hastie & Tibshirani, *An Introduction to Statistical Learning* (2a ed.), capitolo 12, <https://www.statlearning.com>
-- Kuhn & Silge, *Tidy Modeling with R*, capitolo 16 "Dimensionality reduction", <https://www.tmwr.org>
-- Documentazione di `recipes::step_pca()`, <https://recipes.tidymodels.org/reference/step_pca.html>
+- Jolliffe & Cadima (2016). Principal component analysis: a review and recent developments. *Philosophical Transactions of the Royal Society A*, 374, 20150202. <https://doi.org/10.1098/rsta.2015.0202>
 :::

@@ -80,7 +80,7 @@ La versione italiana copre tutti i quattro livelli e il progetto finale. Solo il
   <div class="level-card l4">
     <span class="num">Livello 4</span>
     <h3>Modelli e apprendimento</h3>
-    <p>Modelli lineari e lineari generalizzati, tidymodels, alberi ed ensemble, PCA, clustering e un percorso facoltativo di deep learning (in inglese).</p>
+    <p>Modelli lineari e lineari generalizzati, modelli misti e sopravvivenza, alberi ed ensemble, PCA, clustering e un percorso facoltativo di deep learning (in inglese).</p>
     <a class="stretched" href="lessons/09-regression/38-simple-regression.html" aria-label="Inizia il Livello 4"></a>
   </div>
 </div>
@@ -95,7 +95,7 @@ La versione italiana copre tutti i quattro livelli e il progetto finale. Solo il
   <div><div class="icon">🔎</div><h4>Come leggere l'output</h4><p>Guide riga per riga a ciò che R stampa, così potrai spiegare a parole i tuoi risultati.</p></div>
   <div><div class="icon">⚠️</div><h4>Errori comuni</h4><p>I fraintendimenti in cui cadono gli studenti (e i ricercatori!) e come evitarli.</p></div>
   <div><div class="icon">▶️</div><h4>Esercizi nel browser</h4><p>Modifica ed esegui codice R direttamente nella pagina — senza installare nulla — con suggerimenti e soluzioni.</p></div>
-  <div><div class="icon">🧪</div><h4>R moderno e riproducibile</h4><p>Pipe nativa, tidyverse, tidymodels, Quarto e flussi di lavoro basati su progetti.</p></div>
+  <div><div class="icon">🧪</div><h4>R moderno e riproducibile</h4><p>Pipe nativa, tidyverse, Quarto e flussi di lavoro basati su progetti.</p></div>
 </div>
 ```
 

@@ -1,7 +1,7 @@
 ---
 title: "The machine-learning workflow"
 subtitle: "Train, validate, test — and measure honestly how well a model predicts new data"
-description: "The vocabulary and logic of supervised learning: generalisation error, overfitting, the bias–variance trade-off, cross-validation, data leakage, performance metrics and baselines, followed by a complete tidymodels pipeline on the Titanic data."
+description: "The vocabulary and logic of supervised learning: generalisation error, overfitting, the bias–variance trade-off, cross-validation, data leakage, performance metrics and baselines, followed by a complete analysis of the Titanic data written step by step, with nothing hidden."
 ---
 
 ::: {.lesson-meta}
@@ -17,7 +17,7 @@ By the end of this lesson you will be able to:
 - explain **overfitting** and the **bias–variance trade-off** with a simulation;
 - estimate the performance of a model honestly with a **test set** and **k-fold cross-validation**, and recognise **data leakage**;
 - choose and interpret **metrics** (RMSE, MAE, R², accuracy, sensitivity, specificity, ROC AUC, Brier score, log-loss) and compare them with a **baseline**;
-- build a complete **tidymodels** pipeline: split → recipe → model → workflow → resampling → final test.
+- write a complete analysis yourself: split → preprocessing → model → cross-validation → baseline → final test.
 :::
 
 ```{r}
@@ -28,8 +28,8 @@ source(here::here("_common.R"))
 
 ```{r}
 #| label: packages
-library(tidymodels)   # rsample, recipes, parsnip, workflows, tune,
-                      # yardstick, dials + dplyr, ggplot2, purrr, tibble
+library(ggplot2)
+
 ```
 
 ## 1. Why a "workflow" for prediction?
@@ -188,7 +188,7 @@ Every observation is used for evaluation exactly once and for training $k - 1$ t
 
 ### Stratification
 
-With a categorical outcome, random splits can by chance put more survivors in one fold than in another. **Stratified** splitting samples separately within each class, so that every split has (almost) the same class proportions as the full data. For a numeric outcome, rsample stratifies on quartiles. Use it by default: `strata = outcome`.
+With a categorical outcome, random splits can by chance put more survivors in one fold than in another. **Stratified** splitting samples separately within each class, so that every split has (almost) the same class proportions as the full data. For a numeric outcome one can stratify on its quartiles. Use it by default; in section 8 it takes three lines of code.
 
 ## 5. Data leakage
 
@@ -233,7 +233,7 @@ honest <- replicate(20, cv_accuracy(x, y, leaky = FALSE))
 c(leaky = mean(leaky), honest = mean(honest))
 ```
 
-The leaky procedure reports an accuracy of about `r round(mean(leaky), 2)` on data where the true accuracy of *any* model is 0.5. The honest procedure gives `r round(mean(honest), 2)`: no better than tossing a coin. (With pure noise, honest CV estimates often land somewhat *below* 0.5, because removing a fold slightly unbalances the classes in the training part in the opposite direction; this is a known quirk, not a skill.) The rule: **every step that learns something from data — scaling, imputation, feature selection, PCA — must be estimated on the training part only and then applied to the evaluation part.** In tidymodels this happens automatically when all preprocessing lives inside a *recipe* (section 8).
+The leaky procedure reports an accuracy of about `r round(mean(leaky), 2)` on data where the true accuracy of *any* model is 0.5. The honest procedure gives `r round(mean(honest), 2)`: no better than tossing a coin. (With pure noise, honest CV estimates often land somewhat *below* 0.5, because removing a fold slightly unbalances the classes in the training part in the opposite direction; this is a known quirk, not a skill.) The rule: **every step that learns something from data — scaling, imputation, feature selection, PCA — must be estimated on the training part only and then applied to the evaluation part.** Section 8 shows a way of writing the code that makes this hard to get wrong.
 
 ## 6. Metrics: what does "good" mean?
 
@@ -256,7 +256,7 @@ c(rmse = sqrt(mean((test_big$y - pred_k7)^2)),
              sum((test_big$y - mean(test_big$y))^2))
 ```
 
-(yardstick's `rsq()` is the squared correlation between observed and predicted values; `rsq_trad()` is the formula above. They coincide for a least-squares fit evaluated on its own training data, but can differ on new data — e.g. biased predictions can still be highly correlated with the truth.)
+(Some packages report R² as the squared *correlation* between observed and predicted values. The two coincide for a least-squares fit evaluated on its own training data, but can differ on new data: biased predictions can still be highly correlated with the truth.)
 
 ### Classification metrics
 
@@ -320,221 +320,250 @@ So `age`, `fare`, `cabin`, `embarked` and `home.dest` contain `"?"`. If we ignor
 
 ```{r}
 #| label: titanic-read
-titanic_raw <- readr::read_csv(data_path("titanic_data.csv"),
-                               na = c("", "NA", "?"),
-                               show_col_types = FALSE)
+titanic_raw <- read.csv(data_path("titanic_data.csv"),
+                        na.strings = c("", "NA", "?"))
 
-titanic <- titanic_raw |>
-  select(survived, pclass, sex, age, sibsp, parch, fare, embarked) |>
-  mutate(
-    survived = factor(survived, levels = c(1, 0), labels = c("yes", "no")),
-    pclass   = factor(pclass, levels = 1:3, labels = c("1st", "2nd", "3rd")),
-    sex      = factor(sex),
-    embarked = factor(embarked)
-  )
-
-glimpse(titanic)
+titanic <- with(titanic_raw, data.frame(
+  survived = factor(survived, levels = 0:1, labels = c("no", "yes")),
+  pclass   = factor(pclass, levels = 1:3, labels = c("1st", "2nd", "3rd")),
+  sex      = factor(sex),
+  age, sibsp, parch, fare,
+  embarked = factor(embarked)
+))
+str(titanic)
 colSums(is.na(titanic))
 ```
 
 Two details matter for the rest of the course:
 
-- `survived` is a **factor** whose **first level is `"yes"`**. yardstick treats the first level as the "event" (the positive class) by default, so sensitivity and ROC AUC refer to *survival*.
-- We **do not** impute or transform anything yet: that must happen inside the recipe, on the training data.
+- `survived` is a **factor** whose **second level is `"yes"`**. As in [logistic regression](../09-regression/41-logistic-regression.qmd), `glm()` models the probability of the *second* level, so every probability below is a probability of *survival*, and sensitivity refers to survivors.
+- We **do not** impute or transform anything yet: that must be learned on the training data.
 
 ```{r}
 #| label: titanic-balance
-titanic |> count(survived) |> mutate(prop = n / sum(n))
+prop.table(table(titanic$survived))
 ```
 
 About `r round(100 * mean(titanic$survived == "no"))`% of passengers died: the "predict the majority class" baseline has an accuracy of `r round(mean(titanic$survived == "no"), 3)`.
 
-## 8. The tidymodels grammar, end to end
+## 8. A complete analysis, written step by step
 
-tidymodels splits a modelling project into small packages that each do one job:
-
-| Step | Package | Key functions |
-|---|---|---|
-| Split data | **rsample** | `initial_split()`, `training()`, `testing()`, `vfold_cv()` |
-| Preprocess | **recipes** | `recipe()`, `step_*()` |
-| Specify model | **parsnip** | `logistic_reg()`, `set_engine()`, `set_mode()` |
-| Bundle | **workflows** | `workflow()`, `add_recipe()`, `add_model()` |
-| Resample / tune | **tune** | `fit_resamples()`, `tune_grid()`, `last_fit()` |
-| Measure | **yardstick** | `metric_set()`, `roc_auc()`, `accuracy()`, … |
+There are packages that run the whole procedure with one command. We will meet one, `caret`, in [lesson 49](49-model-comparison.qmd). First we write it ourselves: it takes a handful of short functions in base R, and afterwards you will know exactly what those packages do. The same functions are collected in the course file `R/ml_helpers.R`, which the next lessons load with `source()`.
 
 ### Step 1 — split
 
-```{r}
-#| label: tm-split
-set.seed(2026)
-titanic_split <- initial_split(titanic, prop = 0.75, strata = survived)
-titanic_train <- training(titanic_split)
-titanic_test  <- testing(titanic_split)
-
-set.seed(2026)
-titanic_folds <- vfold_cv(titanic_train, v = 5, strata = survived)
-titanic_split
-```
-
-The test set (`r nrow(titanic_test)` passengers) is now put aside. Everything until Step 6 uses only `titanic_train` (`r nrow(titanic_train)` passengers) and its 5 folds.
-
-### Step 2 — recipe (preprocessing)
+Sampling separately within each class gives a stratified split:
 
 ```{r}
-#| label: tm-recipe
-titanic_rec <- recipe(survived ~ ., data = titanic_train) |>
-  step_impute_median(all_numeric_predictors()) |>
-  step_impute_mode(all_nominal_predictors()) |>
-  step_log(fare, offset = 1) |>
-  step_dummy(all_nominal_predictors()) |>
-  step_normalize(all_numeric_predictors())
-titanic_rec
-```
-
-A recipe is a **plan**, not a result. Nothing is computed when you write it. When the workflow is fitted on a training set (or a training fold), the recipe *learns* the medians, the modes, the means and SDs **from that data only**, and then applies them to the corresponding evaluation data. This is how tidymodels prevents the leakage of section 5.
-
-- `step_impute_median()` / `step_impute_mode()` fill in missing values;
-- `step_log(fare, offset = 1)` uses $\log(\text{fare} + 1)$ to tame the long right tail (some fares are 0);
-- `step_dummy()` turns factors into 0/1 indicator columns;
-- `step_normalize()` centres and scales numeric predictors (not essential for logistic regression, but needed by several models later).
-
-If you want to *see* what the recipe produces, `prep()` estimates it and `bake()` applies it:
-
-```{r}
-#| label: tm-bake
-titanic_rec |> prep() |> bake(new_data = NULL) |> glimpse()
-```
-
-### Step 3 — model specification
-
-```{r}
-#| label: tm-model
-lr_spec <- logistic_reg() |>
-  set_engine("glm") |>
-  set_mode("classification")
-lr_spec
-```
-
-parsnip separates **what** model you want (`logistic_reg()`) from **which software** fits it (the *engine*, here base R's `glm()`). The same specification could use `"glmnet"` or `"stan"` by changing one word.
-
-### Step 4 — workflow
-
-```{r}
-#| label: tm-workflow
-lr_wf <- workflow() |>
-  add_recipe(titanic_rec) |>
-  add_model(lr_spec)
-lr_wf
-```
-
-### Step 5 — resampling
-
-```{r}
-#| label: tm-resample
-titanic_metrics <- metric_set(roc_auc, accuracy, sensitivity, specificity,
-                              brier_class, mn_log_loss)
+#| label: split
+stratified_split <- function(y, prop = 0.75) {
+  rows <- split(seq_along(y), y)            # row numbers of each class
+  picked <- lapply(rows, \(i) i[sample.int(length(i),
+                                           round(prop * length(i)))])
+  sort(unlist(picked, use.names = FALSE))
+}
+stratified_folds <- function(y, v = 5) {
+  fold <- integer(length(y))
+  for (i in split(seq_along(y), y)) {
+    fold[i] <- sample(rep_len(seq_len(v), length(i)))
+  }
+  fold
+}
 
 set.seed(2026)
-lr_res <- fit_resamples(
-  lr_wf,
-  resamples = titanic_folds,
-  metrics = titanic_metrics,
-  control = control_resamples(save_pred = TRUE)
-)
-lr_cv <- collect_metrics(lr_res)
+in_train <- stratified_split(titanic$survived, prop = 0.75)
+titanic_train <- titanic[in_train, ]
+titanic_test  <- titanic[-in_train, ]
+
+set.seed(2026)
+fold <- stratified_folds(titanic_train$survived, v = 5)
+table(fold, titanic_train$survived)
+```
+
+`fold` is just a number from 1 to 5 for every training passenger, with the two classes equally represented in each fold. The test set (`r nrow(titanic_test)` passengers) is now put aside. Everything until Step 6 uses only `titanic_train` (`r nrow(titanic_train)` passengers).
+
+### Step 2 — preprocessing: learn, then apply
+
+Age is missing for many passengers. We fill missing numbers with the median and missing categories with the most frequent one. The key is to keep **two separate functions**: one *learns* the values from the training data, the other *applies* them to any data.
+
+```{r}
+#| label: preprocess
+learn_fill <- function(train) {
+  lapply(train, \(x) {
+    if (is.numeric(x)) median(x, na.rm = TRUE) else names(which.max(table(x)))
+  })
+}
+fill_na <- function(data, fill) {
+  for (v in names(data)) data[[v]][is.na(data[[v]])] <- fill[[v]]
+  data
+}
+str(learn_fill(titanic_train))
+```
+
+(Median imputation is the simplest choice, good enough for prediction. It is *not* a good way to do inference: see [Missing data](../04-io/20-missing-data.qmd).)
+
+### Step 3 — the model, as a function of training and test data
+
+Now we put **everything that is learned** inside one function. It receives training data and new data, and returns the predicted probability of survival for the new data:
+
+```{r}
+#| label: fit-predict
+fit_logistic <- function(train, test) {
+  fill <- learn_fill(train)                       # learned on train only
+  model <- glm(survived ~ pclass + sex + age + sibsp + parch +
+                 log1p(fare) + embarked,
+               family = binomial, data = fill_na(train, fill))
+  predict(model, newdata = fill_na(test, fill), type = "response")
+}
+```
+
+This small discipline is what prevents the leakage of section 5: the function *cannot* use the outcomes of `test`, and the medians applied to `test` come from `train`. (`log1p(fare)` is $\log(1 + \text{fare})$: it tames the long right tail, and some fares are 0.)
+
+### Step 4 — the metrics
+
+The formulas of section 6, collected in a function. The AUC uses ranks, which gives the same result as comparing all pairs but is much faster:
+
+```{r}
+#| label: metrics
+auc <- function(truth, prob, event = "yes") {
+  is_event <- truth == event
+  n1 <- sum(is_event)
+  n0 <- sum(!is_event)
+  (sum(rank(prob)[is_event]) - n1 * (n1 + 1) / 2) / (n1 * n0)
+}
+class_metrics <- function(truth, prob, event = "yes", threshold = 0.5) {
+  y <- truth == event
+  pred <- prob > threshold
+  p <- pmin(pmax(prob, 1e-15), 1 - 1e-15)          # avoid log(0)
+  c(roc_auc     = auc(truth, prob, event),
+    accuracy    = mean(pred == y),
+    sensitivity = mean(pred[y]),
+    specificity = mean(!pred[!y]),
+    brier       = mean((prob - y)^2),
+    log_loss    = -mean(ifelse(y, log(p), log(1 - p))))
+}
+```
+
+Those who remember the [Wilcoxon test](../08-inference/36-nonparametric-tests.qmd) will recognise its statistic in the formula of the AUC: it is $W/(n_1 n_0)$.
+
+### Step 5 — cross-validation
+
+The heart of the procedure is one loop: hold out a fold, learn from the others, predict the held-out passengers.
+
+```{r}
+#| label: cv
+cv_predict <- function(data, fold, fit_predict, ...) {
+  prob <- numeric(nrow(data))
+  for (k in sort(unique(fold))) {
+    held_out <- fold == k
+    prob[held_out] <- fit_predict(data[!held_out, ], data[held_out, ], ...)
+  }
+  prob
+}
+cv_scores <- function(truth, prob, fold) {
+  t(sapply(split(seq_along(fold), fold),
+           \(i) class_metrics(truth[i], prob[i])))
+}
+cv_summary <- function(scores) {
+  data.frame(mean = colMeans(scores),
+             std_err = apply(scores, 2, sd) / sqrt(nrow(scores)))
+}
+
+lr_prob <- cv_predict(titanic_train, fold, fit_logistic)
+lr_scores <- cv_scores(titanic_train$survived, lr_prob, fold)
+round(lr_scores, 3)
+lr_cv <- cv_summary(lr_scores)
 lr_cv
 ```
 
 ::: {.callout-tip .read-output}
 ## How to read this output
 
-- Each row is a metric averaged over the 5 folds (`mean`), with its standard error (`std_err`) across folds and the number of folds (`n`).
-- The cross-validated ROC AUC is `r round(lr_cv$mean[lr_cv$.metric == "roc_auc"], 3)` and the accuracy `r round(lr_cv$mean[lr_cv$.metric == "accuracy"], 3)`.
-- Sensitivity (`r round(lr_cv$mean[lr_cv$.metric == "sensitivity"], 2)`) is the share of **survivors** correctly predicted; specificity (`r round(lr_cv$mean[lr_cv$.metric == "specificity"], 2)`) the share of **non-survivors** correctly predicted, at the default 0.5 threshold.
-- The `std_err` column tells you how much the estimate would change with a different split: differences between models smaller than about one or two standard errors should not impress you.
+- The first table has one row per fold: the AUC ranges from `r round(min(lr_scores[, "roc_auc"]), 3)` to `r round(max(lr_scores[, "roc_auc"]), 3)`. A single validation set would have given *one* of these numbers, with no warning about how variable it is.
+- The second gives the mean over the folds and its standard error (`std_err`). The cross-validated AUC is `r round(lr_cv["roc_auc", "mean"], 3)`, the accuracy `r round(lr_cv["accuracy", "mean"], 3)`.
+- Sensitivity (`r round(lr_cv["sensitivity", "mean"], 2)`) is the share of **survivors** correctly predicted; specificity (`r round(lr_cv["specificity", "mean"], 2)`) the share of **non-survivors** correctly predicted, at the 0.5 threshold.
+- Differences between models smaller than about one or two standard errors should not impress you.
+:::
+
+::: {.callout-note .deeper collapse="true"}
+## Going deeper: how good is that standard error?
+
+The formula $s/\sqrt{v}$ treats the $v$ fold estimates as independent. They are not: any two training sets share most of their observations, so the errors are positively correlated and the standard error is usually too **small**. Bengio & Grandvalet (2004) showed that no unbiased estimator of the variance of $k$-fold CV exists that is valid for every distribution. Use it as a rough guide to "clearly different" against "practically tied", not to build a formal test. Repeating the CV with new folds reduces the noise due to the random split, not the uncertainty due to having only `r nrow(titanic_train)` passengers.
 :::
 
 ### Compare with the baseline
 
-parsnip has a model that ignores all predictors and always predicts the training proportions — exactly the baseline of section 6:
+A model that ignores all predictors gives everybody the proportion of survivors in the training data. It is one more `fit_predict` function:
 
 ```{r}
-#| label: tm-null
-null_wf <- workflow() |>
-  add_recipe(titanic_rec) |>
-  add_model(null_model() |> set_engine("parsnip") |>
-              set_mode("classification"))
-
-set.seed(2026)
-null_res <- fit_resamples(null_wf, resamples = titanic_folds,
-                          metrics = titanic_metrics)
-collect_metrics(null_res) |> select(.metric, mean, std_err)
+#| label: baseline
+fit_baseline <- function(train, test) {
+  rep(mean(train$survived == "yes"), nrow(test))
+}
+null_prob <- cv_predict(titanic_train, fold, fit_baseline)
+cv_summary(cv_scores(titanic_train$survived, null_prob, fold))
 ```
 
-The null model has an AUC of 0.5 and an accuracy equal to the share of non-survivors; its sensitivity is 0 because it never predicts "yes". The logistic regression is clearly better on every metric.
+The baseline has an AUC of 0.5 and an accuracy equal to the share of non-survivors; its sensitivity is 0 because it never predicts "yes". The logistic regression is clearly better on AUC, accuracy, Brier score and log-loss.
 
 ### Step 6 — the final test, exactly once
 
-Once the modelling choices are made (here there was nothing to tune), `last_fit()` fits the workflow on the **whole training set** and evaluates it **once** on the test set:
+Once the modelling choices are made (here there was nothing to tune), we learn from the **whole training set** and predict the test set **once**. It is the same function again:
 
 ```{r}
-#| label: tm-lastfit
-lr_final <- last_fit(lr_wf, split = titanic_split, metrics = titanic_metrics)
-collect_metrics(lr_final)
+#| label: final-test
+test_prob <- fit_logistic(titanic_train, titanic_test)
+lr_test <- class_metrics(titanic_test$survived, test_prob)
+round(lr_test, 3)
+table(predicted = ifelse(test_prob > 0.5, "yes", "no"),
+      truth = titanic_test$survived)
 ```
 
 ```{r}
 #| label: fig-roc
 #| fig-cap: "ROC curve of the logistic regression on the Titanic test set. The diagonal corresponds to random guessing."
-lr_test_pred <- collect_predictions(lr_final)
-lr_test_pred |>
-  roc_curve(truth = survived, .pred_yes) |>
-  autoplot()
+roc_points <- function(truth, prob, event = "yes") {
+  y <- truth == event
+  cuts <- c(Inf, sort(unique(prob), decreasing = TRUE))
+  data.frame(threshold   = cuts,
+             sensitivity = sapply(cuts, \(t) mean(prob[y] >= t)),
+             specificity = sapply(cuts, \(t) mean(prob[!y] < t)))
+}
+ggplot(roc_points(titanic_test$survived, test_prob),
+       aes(1 - specificity, sensitivity)) +
+  geom_abline(linetype = "dashed", colour = "grey50") +
+  geom_path(linewidth = 1) +
+  coord_equal() +
+  labs(x = "1 - specificity", y = "Sensitivity")
 ```
 
 ```{r}
-#| label: tm-confmat
-lr_test_pred |> conf_mat(truth = survived, estimate = .pred_class)
+#| label: auc-se
+#| include: false
+n1 <- sum(titanic_test$survived == "yes"); n0 <- sum(titanic_test$survived == "no")
+a <- lr_test["roc_auc"]; q1 <- a / (2 - a); q2 <- 2 * a^2 / (1 + a)
+se_auc <- sqrt((a * (1 - a) + (n1 - 1) * (q1 - a^2) + (n0 - 1) * (q2 - a^2)) / (n1 * n0))
 ```
 
-The test AUC (`r round(collect_metrics(lr_final) |> filter(.metric == "roc_auc") |> pull(.estimate), 3)`) should be similar to the CV estimate. If it were much worse, it would be a warning sign (leakage in the CV, or a test set that differs from the training data). The fitted workflow inside `lr_final` can be extracted with `extract_workflow(lr_final)` and used with `predict()` on new passengers.
+The test AUC is `r round(lr_test["roc_auc"], 3)`, against `r round(lr_cv["roc_auc", "mean"], 3)` in cross-validation. Is the drop worrying? With only `r nrow(titanic_test)` test passengers the AUC has a standard error of about `r round(se_auc, 3)` (Hanley and McNeil's formula), so a gap of this size is compatible with chance. A much larger gap would be a warning sign: leakage in the CV, or a test set that differs from the training data. **We report the test value as it is**; trying other models until it improves would destroy its meaning.
 
 ::: {.callout-note collapse="true" icon="false"}
-## Box: `caret` and why this course uses tidymodels
+## Box: packages that do all this for you
 
-**caret** (*Classification And REgression Training*), written by Max Kuhn and first released on CRAN in 2007, was for many years *the* standard R interface to machine learning. A single function, `train()`, gives a uniform interface to more than 200 models, with resampling and tuning built in. A roughly equivalent pipeline in caret looks like this:
+- **caret** (*Classification And REgression Training*, Max Kuhn) wraps more than 200 models behind one function, `train()`, with resampling, tuning and preprocessing inside the folds. It is in maintenance mode: bugs are fixed and it stays on CRAN, but no major new features are planned. We use it in [lesson 49](49-model-comparison.qmd) to compare five models with little code.
+- **tidymodels** is its successor by the same author: a family of packages (one for splitting, one for preprocessing, one for models, one for metrics...). More flexible, and more to learn. See the free book *Tidy Modeling with R*.
+- **mlr3** is another complete framework, object-oriented.
 
-```r
-library(caret)
-ctrl <- trainControl(method = "cv", number = 5, classProbs = TRUE,
-                     summaryFunction = twoClassSummary)
-set.seed(2026)
-caret_fit <- train(survived ~ ., data = titanic_train,
-                   method = "glm", family = binomial,
-                   preProcess = c("medianImpute", "center", "scale"),
-                   na.action = na.pass,
-                   metric = "ROC", trControl = ctrl)
-caret_fit
-```
-
-caret still works and is still on CRAN; a great deal of existing code, books and course material use it. But it is in **maintenance mode**: it receives bug fixes, but no major new features are planned, and its author recommends **tidymodels** — which he leads, with Julia Silge and others at Posit — as its successor for new work. The reasons we choose tidymodels here:
-
-- **Modular design.** Splitting, preprocessing, model specification, tuning and metrics are separate packages with small, composable functions, instead of one large function with many arguments.
-- **Consistent interfaces.** Every model is specified the same way (`model() |> set_engine()`), arguments have the same names across engines (`trees`, `min_n`, `learn_rate`), and predictions always come back as a tibble with predictable column names (`.pred_class`, `.pred_yes`).
-- **Preprocessing inside the resampling.** Recipes are estimated within each fold and on the training set only, which makes the leakage of section 5 hard to commit by accident. (caret's `preProcess` also does this; recipes extend it to arbitrary feature engineering.)
-- **An actively developed ecosystem**: `tune` and `finetune` for tuning (grids, racing, Bayesian optimisation), `yardstick` for metrics, `workflowsets` for comparing many models, `probably` for calibration and thresholds, plus a free book, *Tidy Modeling with R*.
-
-The price is a few more lines of code and more objects to learn. Concepts transfer directly: if you meet caret code, `trainControl()` ≈ `vfold_cv()` + `control_*()`, `preProcess` ≈ a recipe, `train()` ≈ `tune_grid()` + `finalize_workflow()` + `fit()`.
+In lessons 45–48 we call the **original packages** (`rpart`, `ranger`, `xgboost`, `kernlab`) directly: you see the arguments and the documentation of the people who wrote each method.
 :::
-
 ::: {.callout-warning .pitfall}
 ## Common pitfalls
 
 1. **Judging a model by its training error.** It always improves with complexity. Use CV or a validation set.
-2. **Preprocessing before splitting** (scaling, imputing, selecting features on the full data). Put every data-dependent step inside the recipe.
+2. **Preprocessing before splitting** (scaling, imputing, selecting features on the full data). Put every data-dependent step inside `fit_predict()`.
 3. **Using the test set more than once.** As soon as you pick a model because of its test score, the test score is no longer an honest estimate.
 4. **Reporting accuracy alone with imbalanced classes.** Compare with the majority-class baseline and look at sensitivity, specificity and AUC.
-5. **Forgetting which level is the event.** yardstick uses the *first* factor level by default; check `levels(df$outcome)`.
+5. **Forgetting which level is the event.** `glm()` models the *second* factor level; other packages use the first. Check `levels(df$outcome)`.
 6. **Over-interpreting small differences.** Look at `std_err`: two models whose CV AUCs differ by less than their standard errors are, practically, tied.
 :::
 
@@ -559,9 +588,9 @@ Both **rank** passengers equally well, but B's probabilities are closer to the o
 :::
 
 ::: {.callout-note collapse="true" icon="false"}
-## Q4. What does `strata = survived` do in `vfold_cv()`?
+## Q4. In `stratified_folds()`, why do we loop over `split(seq_along(y), y)`?
 
-It creates the folds separately within survivors and non-survivors, so that every fold has about the same proportion of survivors as the training set.
+It gives the row numbers of non-survivors and of survivors separately. Fold numbers are then assigned within each group, so that every fold has about the same proportion of survivors as the training set.
 :::
 
 ## 10. Exercises
@@ -598,28 +627,33 @@ With more data the best test RMSE gets **closer to the noise level 0.3** (more d
 [★★]{.stars} **Exercise 3 — debug the leakage.** A colleague writes:
 
 ```r
-titanic_scaled <- titanic |>
-  mutate(age = (age - mean(age, na.rm = TRUE)) / sd(age, na.rm = TRUE))
-split <- initial_split(titanic_scaled, strata = survived)
+m <- mean(titanic$age, na.rm = TRUE)
+s <- sd(titanic$age, na.rm = TRUE)
+titanic$age <- (titanic$age - m) / s
+in_train <- stratified_split(titanic$survived)
 ```
 
-What is wrong, and how would you rewrite it in tidymodels?
+What is wrong, and how would you rewrite it?
 
 ::: {.callout-tip collapse="true"}
 ## Solution
-The mean and SD of `age` are computed on **all** passengers, including the future test set: test information leaks into training. Split first and put the scaling in a recipe:
+
+The mean and SD of `age` are computed on **all** passengers, including the future test set: test information leaks into training. Split first, learn the two numbers from the training part, and apply those same numbers to both:
 
 ```r
-split <- initial_split(titanic, strata = survived)
-rec <- recipe(survived ~ ., data = training(split)) |>
-  step_impute_median(age) |>
-  step_normalize(age)
+in_train <- stratified_split(titanic$survived)
+m <- mean(titanic$age[in_train], na.rm = TRUE)
+s <- sd(titanic$age[in_train], na.rm = TRUE)
+scaled <- transform(titanic, age = (age - m) / s)
+train <- scaled[in_train, ]
+test  <- scaled[-in_train, ]
 ```
-The recipe learns mean and SD from the training data (or the training fold) and applies those same numbers to the test data.
+Within cross-validation the same two lines go inside `fit_predict()`, so that they are repeated in every fold.
 :::
 :::
 
 ::: {.exercise}
+
 [★★]{.stars} **Exercise 4 — interpret metrics.** A screening model for a disease with prevalence 5% has accuracy 0.95, sensitivity 0.02, specificity 0.999 and ROC AUC 0.80. Write three sentences for a clinician.
 
 ::: {.callout-tip collapse="true"}
@@ -629,28 +663,27 @@ The 95% accuracy is no better than declaring everybody healthy, which also gives
 :::
 
 ::: {.exercise}
-[★★★]{.stars} **Exercise 5 — a richer recipe.** Add to `titanic_rec` a feature `family = sibsp + parch` (hint: `step_mutate()`), and an interaction between sex and class (hint: `step_interact(terms = ~ starts_with("sex_"):starts_with("pclass_"))` after `step_dummy()`). Compare the CV ROC AUC with that of the original workflow. Is the difference larger than the standard errors?
+[★★★]{.stars} **Exercise 5 — a richer model.** Write `fit_richer()`, which adds to `fit_logistic()` an interaction between sex and class. Compare its cross-validated AUC with the original one, fold by fold. Is the difference larger than the standard error?
 
 ::: {.callout-tip collapse="true"}
 ## Solution
-```r
-rec2 <- recipe(survived ~ ., data = titanic_train) |>
-  step_mutate(family = sibsp + parch) |>
-  step_impute_median(all_numeric_predictors()) |>
-  step_impute_mode(all_nominal_predictors()) |>
-  step_log(fare, offset = 1) |>
-  step_dummy(all_nominal_predictors()) |>
-  step_interact(terms = ~ starts_with("sex_"):starts_with("pclass_")) |>
-  step_normalize(all_numeric_predictors())
 
-set.seed(2026)
-res2 <- fit_resamples(lr_wf |> update_recipe(rec2),
-                      resamples = titanic_folds, metrics = titanic_metrics)
-bind_rows(original = collect_metrics(lr_res),
-          richer = collect_metrics(res2), .id = "recipe") |>
-  filter(.metric == "roc_auc")
+```r
+fit_richer <- function(train, test) {
+  fill <- learn_fill(train)
+  model <- glm(survived ~ pclass * sex + age + sibsp + parch +
+                 log1p(fare) + embarked,
+               family = binomial, data = fill_na(train, fill))
+  predict(model, newdata = fill_na(test, fill), type = "response")
+}
+richer_prob <- cv_predict(titanic_train, fold, fit_richer)
+richer_scores <- cv_scores(titanic_train$survived, richer_prob, fold)
+cv_summary(richer_scores)["roc_auc", ]
+d <- richer_scores[, "roc_auc"] - lr_scores[, "roc_auc"]
+round(d, 3)
+c(mean = mean(d), std_err = sd(d) / sqrt(length(d)))
 ```
-The sex × class interaction usually raises the AUC a little (being a woman helped much more in 1st and 2nd class than in 3rd). Compare the gain with `std_err`: if it is smaller than about one standard error, the evidence for the richer model is weak.
+The mean AUC rises from about 0.851 to 0.861: being a woman helped much more in 1st and 2nd class than in 3rd. Compared with the standard error of a *single* AUC (0.013) the gain looks negligible, but both models were evaluated on the **same folds**, so the right comparison is that of the paired differences, which are far less variable.
 :::
 :::
 
@@ -659,15 +692,13 @@ The sex × class interaction usually raises the AUC a little (being a woman help
 | Idea / function | What it is for |
 |---|---|
 | Training / validation / test | Fit / choose / report — the test set is used once |
-| `initial_split(df, prop, strata)` | Train–test split, stratified on the outcome |
-| `vfold_cv(train, v, strata)` | k-fold cross-validation folds |
-| `recipe()` + `step_*()` | Preprocessing learned on training data only (no leakage) |
-| `logistic_reg() \|> set_engine("glm")` | Model specification (what + which software) |
-| `workflow()` | Recipe + model in one object |
-| `fit_resamples()`, `collect_metrics()` | Resampled performance estimates |
-| `metric_set()` | Choose the metrics to compute |
-| `null_model()` | Baseline: majority class / mean |
-| `last_fit(wf, split)` | Final fit on training, single evaluation on test |
+| `stratified_split()`, `stratified_folds()` | Split and folds with the same class proportions |
+| `learn_fill()` then `fill_na()` | Preprocessing learned on training data only (no leakage) |
+| `fit_predict(train, test)` | Everything that is learned, in one function |
+| `cv_predict()`, `cv_scores()`, `cv_summary()` | Out-of-fold predictions; metrics per fold; mean and SE |
+| `class_metrics()`, `auc()`, `roc_points()` | Metrics and ROC curve |
+
+All these functions are in `R/ml_helpers.R`.
 
 - Training error is optimistic; **generalisation error** is what matters.
 - Flexibility trades **bias** against **variance**; the best model is in between.
@@ -677,7 +708,8 @@ The sex × class interaction usually raises the AUC a little (being a woman help
 ::: {.callout-note collapse="true" icon="false"}
 ## Further reading
 
-- Kuhn & Silge, *Tidy Modeling with R*, <https://www.tmwr.org> (chapters on spending data, resampling and metrics)
-- James, Witten, Hastie & Tibshirani, *An Introduction to Statistical Learning* (2e), chapters 2 and 5, <https://www.statlearning.com>
-- tidymodels "Get started" articles, <https://www.tidymodels.org/start/>
+- James, Witten, Hastie & Tibshirani, *An Introduction to Statistical Learning* (2e), <https://www.statlearning.com>
+- Hastie, Tibshirani & Friedman, *The Elements of Statistical Learning* (2e), <https://hastie.su.domains/ElemStatLearn/>
+- Bengio & Grandvalet (2004). No unbiased estimator of the variance of K-fold cross-validation. *Journal of Machine Learning Research*, 5, 1089–1105.
+- Kuhn & Silge, *Tidy Modeling with R*, <https://www.tmwr.org>
 :::

@@ -35,8 +35,6 @@ library(ggplot2)
 library(forcats)
 library(readr)
 library(broom)
-library(rsample)
-library(yardstick)
 ```
 
 ## 1. Why not just use `lm()`?
@@ -342,11 +340,19 @@ We need three sets: **training** to fit the model, **validation** to choose the 
 ```{r}
 #| label: adult-split
 set.seed(2026)
-adult_split <- initial_validation_split(adult, prop = c(0.6, 0.2),
-                                        strata = income)
-adult_train <- training(adult_split)
-adult_val   <- validation(adult_split)
-adult_test  <- testing(adult_split)
+# sample separately within each income class
+take <- function(rows, prop) {
+  by_class <- split(rows, adult$income[rows])
+  unlist(lapply(by_class, \(i) sample(i, round(prop * length(i)))))
+}
+rows_all   <- seq_len(nrow(adult))
+rows_train <- take(rows_all, 0.6)
+rows_rest  <- setdiff(rows_all, rows_train)
+rows_val   <- take(rows_rest, 0.5)          # half of the remaining 40%
+adult_train <- adult[rows_train, ]
+adult_val   <- adult[rows_val, ]
+adult_test  <- adult[setdiff(rows_rest, rows_val), ]
+
 c(train = nrow(adult_train), validation = nrow(adult_val),
   test = nrow(adult_test))
 ```
@@ -432,14 +438,30 @@ val_pred <- adult_val |>
 
 Each threshold gives a pair (sensitivity, specificity). The **ROC curve** plots sensitivity against 1 − specificity for *all* thresholds; the **AUC** (area under the curve) is the probability that a randomly chosen "high" person gets a higher predicted probability than a randomly chosen "low" person (0.5 = coin toss, 1 = perfect ranking).
 
-In **yardstick**, the event is the **first** factor level by default. Our levels are `c("low", "high")`, so we must say `event_level = "second"`:
+Both are easy to compute. For the AUC we count, over all pairs (high, low), how often the "high" person has the larger probability; ranks give the same number much faster. For the curve, we try every threshold:
+
+```{r}
+#| label: auc-functions
+auc <- function(is_event, prob) {
+  n1 <- sum(is_event)
+  n0 <- sum(!is_event)
+  (sum(rank(prob)[is_event]) - n1 * (n1 + 1) / 2) / (n1 * n0)
+}
+roc_points <- function(is_event, prob, thresholds = seq(0, 1, by = 0.005)) {
+  data.frame(
+    threshold   = thresholds,
+    sensitivity = sapply(thresholds, \(t) mean(prob[is_event] >= t)),
+    specificity = sapply(thresholds, \(t) mean(prob[!is_event] < t))
+  )
+}
+auc_val <- auc(val_pred$income == "high", val_pred$.pred_high)
+auc_val
+```
 
 ```{r}
 #| label: fig-roc
 #| fig-cap: "ROC curve of the income model on the validation set. The dashed diagonal is a model that guesses at random."
-roc_auc(val_pred, truth = income, .pred_high, event_level = "second")
-
-roc_curve(val_pred, truth = income, .pred_high, event_level = "second") |>
+roc_points(val_pred$income == "high", val_pred$.pred_high) |>
   ggplot(aes(1 - specificity, sensitivity)) +
   geom_path(linewidth = 1) +
   geom_abline(linetype = 2) +
@@ -448,7 +470,7 @@ roc_curve(val_pred, truth = income, .pred_high, event_level = "second") |>
        y = "Sensitivity (true positive rate)")
 ```
 
-Forgetting `event_level = "second"` would silently report $1 - \text{AUC}$ and a mirrored curve.
+We always say explicitly which class is the event (`income == "high"`). Exchanging the two classes would silently report $1 - \text{AUC}$ and a mirrored curve. (The numerator of `auc()` is the statistic of the [Wilcoxon rank-sum test](../08-inference/36-nonparametric-tests.qmd).)
 
 ### Choosing the threshold on the validation set
 
@@ -499,18 +521,18 @@ test_pred <- adult_test |>
                          levels = levels(income))
   )
 
-conf_mat(test_pred, truth = income, estimate = .pred_class)
+is_high <- test_pred$income == "high"
+table(predicted = test_pred$.pred_class, truth = test_pred$income)
+c(accuracy = mean(test_pred$.pred_class == test_pred$income),
+  class_summary(test_pred$.pred_high, is_high, best_t),
+  auc = auc(is_high, test_pred$.pred_high))
 
-class_metrics <- metric_set(accuracy, sens, spec, precision)
-class_metrics(test_pred, truth = income, estimate = .pred_class,
-              event_level = "second")
-roc_auc(test_pred, truth = income, .pred_high, event_level = "second")
 ```
 
 ::: {.callout-tip .read-output}
 ## How to read this output
 
-- `conf_mat()` shows predictions in rows and the truth in columns.
+- The table shows predictions in rows and the truth in columns.
 - With the threshold chosen on validation data, the model finds most high earners (**sensitivity**) at the price of more false alarms (lower **precision**) than at 0.5.
 - The test AUC is close to the validation AUC: no sign that we overfitted the validation set.
 - These test numbers are our honest estimate of performance on new people from the same population.
@@ -559,12 +581,12 @@ Separation is not a bug in your code. It means the predictors determine the outc
 ::: {.callout-warning .pitfall}
 ## Common pitfalls
 
-1. **Not checking which level is the event.** `glm()` models the *second* factor level; yardstick treats the *first* as the event unless you set `event_level = "second"`. Mixing them up flips signs or AUCs silently.
+1. **Not checking which level is the event.** `glm()` models the *second* factor level; other packages may treat the *first* as the event. Mixing them up flips signs or AUCs silently.
 2. **Reading coefficients as changes in probability.** They are changes in log-odds; exponentiate for odds ratios, and use predicted probabilities or AMEs for the probability scale.
 3. **Calling an odds ratio a "risk" ratio.** When the event is common, the two differ a lot.
 4. **Choosing the threshold on the test set** — or hard-coding one "chosen on validation" without computing it. Compute it on validation data; use the test set once.
 5. **Judging a classifier by accuracy with imbalanced classes.** Look at sensitivity, specificity, precision, AUC and calibration.
-6. **Preprocessing before splitting.** Scaling, imputing or selecting with all the data leaks information from the test set. Fixed transformations (like `age / 10`) are fine; anything estimated from data belongs in the training step (with `recipes` from [lesson 44](../10-ml/44-ml-workflow.qmd)).
+6. **Preprocessing before splitting.** Scaling, imputing or selecting with all the data leaks information from the test set. Fixed transformations (like `age / 10`) are fine; anything estimated from data belongs in the training step (see [lesson 44](../10-ml/44-ml-workflow.qmd)).
 7. **Using `plot(glm_model)` diagnostics designed for `lm()`.** Use binned residuals and calibration plots instead.
 :::
 
@@ -645,17 +667,17 @@ Against age, the inverted U is gone. Against hours, the residuals show a pattern
 :::
 
 ::: {.exercise}
-[★★]{.stars} **Exercise 4 — debug.** A student computes the AUC and gets 0.12:
+[★★]{.stars} **Exercise 4 — debug.** A student computes the AUC and gets a value far below 0.5:
 
 ```r
-val_pred |> roc_auc(truth = income, .pred_high)
+auc(val_pred$income == "low", val_pred$.pred_high)
 ```
 
-What went wrong? What about `roc_auc(val_pred, truth = income, 1 - .pred_high)`?
+What went wrong? What about `auc(val_pred$income == "low", 1 - val_pred$.pred_high)`?
 
 ::: {.callout-tip collapse="true"}
 ## Solution
-yardstick treats the **first** level (`"low"`) as the event, but `.pred_high` is the probability of the **second** level. The result is $1 - \text{AUC}$. Fix it with `event_level = "second"`. The second version is also correct, because $1 - \hat p$ is the predicted probability of "low", the first level — but it is less readable. Being explicit with `event_level` is the safer habit.
+The event is `"low"`, but `.pred_high` is the probability of `"high"`: the result is $1 - \text{AUC}$. An AUC well below 0.5 nearly always means that the classes have been exchanged, not that the model is worse than chance. The second version is correct, because $1 - \hat p$ is the predicted probability of "low", but less readable. Event and probability must refer to the same class.
 :::
 :::
 
@@ -675,7 +697,7 @@ t_cost
 
 class_summary(test_pred$.pred_high, test_pred$income == "high", t_cost)
 ```
-The cost-based threshold is close to $1/(1 + 3) = 0.25$ — the theoretical optimum for a well-calibrated model with these costs — and in the same region as `best_t`. On the test set sensitivity is high (around 0.85) and precision moderate (around 0.5). A different cost ratio would give a different threshold: the "best" threshold is a decision, not a property of the model.
+The cost-based threshold is close to $1/(1 + 3) = 0.25$ — the theoretical optimum for a well-calibrated model with these costs — and in the same region as `best_t`. On the test set sensitivity is high (around 0.81) and precision moderate (around 0.55). A different cost ratio would give a different threshold: the "best" threshold is a decision, not a property of the model.
 :::
 :::
 
@@ -689,9 +711,9 @@ The cost-based threshold is close to $1/(1 + 3) = 0.25$ — the theoretical opti
 | `tidy(m, exponentiate = TRUE, conf.int = TRUE)` | odds-ratio table |
 | `predict(m, newdata, type = "response")` | predicted probabilities |
 | `anova(m0, m1, test = "Chisq")`, `AIC()` | likelihood-ratio test, model comparison |
-| `initial_validation_split(strata = )` | train / validation / test split |
-| `roc_auc()`, `roc_curve()` with `event_level = "second"` | AUC and ROC curve |
-| `conf_mat()`, `metric_set(accuracy, sens, spec, precision)` | confusion matrix and class metrics |
+| `sample()` within each class, `setdiff()` | train / validation / test split |
+| `auc()`, `roc_points()` (written above) | AUC and ROC curve |
+| `table()`, `class_summary()` | confusion matrix and class metrics |
 | binned residuals, calibration plot | diagnostics for binary outcomes |
 
 - Logistic regression is linear on the **log-odds** scale; exponentiated coefficients are **odds ratios**.
@@ -705,6 +727,5 @@ The cost-based threshold is close to $1/(1 + 3) = 0.25$ — the theoretical opti
 
 - Çetinkaya-Rundel & Hardin, *Introduction to Modern Statistics* (2e), chapter on logistic regression, <https://openintro-ims.netlify.app>
 - James, Witten, Hastie & Tibshirani, *An Introduction to Statistical Learning* (2e), chapter 4, <https://www.statlearning.com>
-- Kuhn & Silge, *Tidy Modeling with R*, chapter 9 on performance metrics, <https://www.tmwr.org>
-- yardstick documentation, <https://yardstick.tidymodels.org>
+- Fawcett (2006). An introduction to ROC analysis. *Pattern Recognition Letters*, 27(8), 861–874.
 :::

@@ -33,8 +33,6 @@ library(ggplot2)
 library(forcats)
 library(readr)
 library(broom)
-library(rsample)
-library(yardstick)
 ```
 
 ## 1. Perché non usare semplicemente `lm()`?
@@ -340,11 +338,19 @@ Servono tre insiemi: **addestramento** per stimare il modello, **validazione** p
 ```{r}
 #| label: adult-split
 set.seed(2026)
-adult_split <- initial_validation_split(adult, prop = c(0.6, 0.2),
-                                        strata = income)
-adult_train <- training(adult_split)
-adult_val   <- validation(adult_split)
-adult_test  <- testing(adult_split)
+# campiona separatamente dentro ogni classe di reddito
+take <- function(rows, prop) {
+  by_class <- split(rows, adult$income[rows])
+  unlist(lapply(by_class, \(i) sample(i, round(prop * length(i)))))
+}
+rows_all   <- seq_len(nrow(adult))
+rows_train <- take(rows_all, 0.6)
+rows_rest  <- setdiff(rows_all, rows_train)
+rows_val   <- take(rows_rest, 0.5)          # metà del restante 40%
+adult_train <- adult[rows_train, ]
+adult_val   <- adult[rows_val, ]
+adult_test  <- adult[setdiff(rows_rest, rows_val), ]
+
 c(train = nrow(adult_train), validation = nrow(adult_val),
   test = nrow(adult_test))
 ```
@@ -430,14 +436,30 @@ val_pred <- adult_val |>
 
 Ogni soglia dà una coppia (sensibilità, specificità). La **curva ROC** rappresenta la sensibilità rispetto a 1 − specificità per *tutte* le soglie; l'**AUC** (area sotto la curva) è la probabilità che una persona "high" scelta a caso riceva una probabilità prevista più alta di una persona "low" scelta a caso (0.5 = testa o croce, 1 = ordinamento perfetto).
 
-In **yardstick**, l'evento è per impostazione predefinita il **primo** livello del fattore. I nostri livelli sono `c("low", "high")`, quindi dobbiamo indicare `event_level = "second"`:
+Entrambe sono facili da calcolare. Per l'AUC contiamo, su tutte le coppie (high, low), quante volte la persona "high" ha la probabilità maggiore; i ranghi danno lo stesso numero molto più in fretta. Per la curva, proviamo ogni soglia:
+
+```{r}
+#| label: auc-functions
+auc <- function(is_event, prob) {
+  n1 <- sum(is_event)
+  n0 <- sum(!is_event)
+  (sum(rank(prob)[is_event]) - n1 * (n1 + 1) / 2) / (n1 * n0)
+}
+roc_points <- function(is_event, prob, thresholds = seq(0, 1, by = 0.005)) {
+  data.frame(
+    threshold   = thresholds,
+    sensitivity = sapply(thresholds, \(t) mean(prob[is_event] >= t)),
+    specificity = sapply(thresholds, \(t) mean(prob[!is_event] < t))
+  )
+}
+auc_val <- auc(val_pred$income == "high", val_pred$.pred_high)
+auc_val
+```
 
 ```{r}
 #| label: fig-roc
-#| fig-cap: "Curva ROC del modello per il reddito sull'insieme di validazione. La diagonale tratteggiata è un modello che tira a indovinare."
-roc_auc(val_pred, truth = income, .pred_high, event_level = "second")
-
-roc_curve(val_pred, truth = income, .pred_high, event_level = "second") |>
+#| fig-cap: "Curva ROC del modello sul reddito nell'insieme di validazione. La diagonale tratteggiata è un modello che tira a indovinare."
+roc_points(val_pred$income == "high", val_pred$.pred_high) |>
   ggplot(aes(1 - specificity, sensitivity)) +
   geom_path(linewidth = 1) +
   geom_abline(linetype = 2) +
@@ -446,7 +468,7 @@ roc_curve(val_pred, truth = income, .pred_high, event_level = "second") |>
        y = "Sensibilità (tasso di veri positivi)")
 ```
 
-Dimenticare `event_level = "second"` farebbe riportare in silenzio $1 - \text{AUC}$ e una curva speculare.
+Diciamo sempre esplicitamente quale classe è l'evento (`income == "high"`). Scambiare le due classi farebbe riportare in silenzio $1 - \text{AUC}$ e una curva speculare. (Il numeratore di `auc()` è la statistica del [test della somma dei ranghi di Wilcoxon](../08-inference/36-nonparametric-tests.qmd).)
 
 ### Scegliere la soglia sull'insieme di validazione
 
@@ -497,18 +519,18 @@ test_pred <- adult_test |>
                          levels = levels(income))
   )
 
-conf_mat(test_pred, truth = income, estimate = .pred_class)
+is_high <- test_pred$income == "high"
+table(predicted = test_pred$.pred_class, truth = test_pred$income)
+c(accuracy = mean(test_pred$.pred_class == test_pred$income),
+  class_summary(test_pred$.pred_high, is_high, best_t),
+  auc = auc(is_high, test_pred$.pred_high))
 
-class_metrics <- metric_set(accuracy, sens, spec, precision)
-class_metrics(test_pred, truth = income, estimate = .pred_class,
-              event_level = "second")
-roc_auc(test_pred, truth = income, .pred_high, event_level = "second")
 ```
 
 ::: {.callout-tip .read-output}
 ## Come leggere questo output
 
-- `conf_mat()` mostra le previsioni nelle righe e la verità nelle colonne.
+- La tabella mostra le previsioni nelle righe e la verità nelle colonne.
 - Con la soglia scelta sui dati di validazione, il modello individua la maggior parte dei redditi alti (**sensibilità**) al prezzo di più falsi allarmi (**precisione** più bassa) rispetto a 0.5.
 - L'AUC sul test è vicina all'AUC sulla validazione: nessun segnale che abbiamo sovradattato l'insieme di validazione.
 - Questi numeri sul test sono la nostra stima onesta delle prestazioni su nuove persone della stessa popolazione.
@@ -557,12 +579,12 @@ La separazione non è un errore nel tuo codice. Significa che i predittori deter
 ::: {.callout-warning .pitfall}
 ## Errori comuni
 
-1. **Non controllare quale livello è l'evento.** `glm()` modella il *secondo* livello del fattore; yardstick tratta il *primo* come evento a meno che tu non imposti `event_level = "second"`. Confonderli inverte in silenzio segni o AUC.
+1. **Non controllare quale livello è l'evento.** `glm()` modella il *secondo* livello del fattore; altri pacchetti possono trattare il *primo* come evento. Confonderli inverte in silenzio segni o AUC.
 2. **Leggere i coefficienti come variazioni di probabilità.** Sono variazioni dei log-odds; esponenzia per ottenere gli odds ratio e usa le probabilità previste o gli AME per la scala delle probabilità.
 3. **Chiamare un odds ratio "rapporto di rischio".** Quando l'evento è frequente, i due differiscono molto.
 4. **Scegliere la soglia sull'insieme di test** — o fissarne una "scelta sulla validazione" senza calcolarla. Calcolala sui dati di validazione; usa l'insieme di test una sola volta.
 5. **Giudicare un classificatore dall'accuratezza con classi sbilanciate.** Guarda sensibilità, specificità, precisione, AUC e calibrazione.
-6. **Fare il preprocessing prima della suddivisione.** Scalare, imputare o selezionare con tutti i dati fa trapelare informazione dall'insieme di test (*data leakage*). Le trasformazioni fisse (come `age / 10`) vanno bene; tutto ciò che è stimato dai dati appartiene alla fase di addestramento (con `recipes` dalla [lezione 44](../10-ml/44-ml-workflow.qmd)).
+6. **Fare il preprocessing prima della suddivisione.** Scalare, imputare o selezionare con tutti i dati fa trapelare informazione dall'insieme di test (*data leakage*). Le trasformazioni fisse (come `age / 10`) vanno bene; tutto ciò che è stimato dai dati appartiene alla fase di addestramento (vedi la [lezione 44](../10-ml/44-ml-workflow.qmd)).
 7. **Usare i grafici diagnostici di `plot(glm_model)` pensati per `lm()`.** Usa invece i residui raggruppati e i grafici di calibrazione.
 :::
 
@@ -643,17 +665,17 @@ Rispetto all'età, la U rovesciata è sparita. Rispetto alle ore, anche i residu
 :::
 
 ::: {.exercise}
-[★★]{.stars} **Esercizio 4 — correggi l'errore.** Uno studente calcola l'AUC e ottiene 0.12:
+[★★]{.stars} **Esercizio 4 — debug.** Uno studente calcola l'AUC e ottiene un valore molto inferiore a 0.5:
 
 ```r
-val_pred |> roc_auc(truth = income, .pred_high)
+auc(val_pred$income == "low", val_pred$.pred_high)
 ```
 
-Che cosa è andato storto? E che dire di `roc_auc(val_pred, truth = income, 1 - .pred_high)`?
+Che cosa è andato storto? E che dire di `auc(val_pred$income == "low", 1 - val_pred$.pred_high)`?
 
 ::: {.callout-tip collapse="true"}
 ## Soluzione
-yardstick tratta il **primo** livello (`"low"`) come evento, ma `.pred_high` è la probabilità del **secondo** livello. Il risultato è $1 - \text{AUC}$. Si corregge con `event_level = "second"`. Anche la seconda versione è corretta, perché $1 - \hat p$ è la probabilità prevista di "low", il primo livello — ma è meno leggibile. Essere espliciti con `event_level` è l'abitudine più sicura.
+L'evento è `"low"`, ma `.pred_high` è la probabilità di `"high"`: il risultato è $1 - \text{AUC}$. Un'AUC molto inferiore a 0.5 significa quasi sempre che le classi sono state scambiate, non che il modello è peggiore del caso. La seconda versione è corretta, perché $1 - \hat p$ è la probabilità prevista di "low", ma è meno leggibile. Evento e probabilità devono riferirsi alla stessa classe.
 :::
 :::
 
@@ -673,7 +695,7 @@ t_cost
 
 class_summary(test_pred$.pred_high, test_pred$income == "high", t_cost)
 ```
-La soglia basata sui costi è vicina a $1/(1 + 3) = 0.25$ — l'ottimo teorico per un modello ben calibrato con questi costi — e nella stessa zona di `best_t`. Sul test la sensibilità è alta (intorno a 0.85) e la precisione moderata (intorno a 0.5). Un diverso rapporto tra i costi darebbe una soglia diversa: la soglia "migliore" è una decisione, non una proprietà del modello.
+La soglia basata sui costi è vicina a $1/(1 + 3) = 0.25$ — l'ottimo teorico per un modello ben calibrato con questi costi — e nella stessa zona di `best_t`. Sul test la sensibilità è alta (intorno a 0.81) e la precisione moderata (intorno a 0.55). Un diverso rapporto tra i costi darebbe una soglia diversa: la soglia "migliore" è una decisione, non una proprietà del modello.
 :::
 :::
 
@@ -687,9 +709,9 @@ La soglia basata sui costi è vicina a $1/(1 + 3) = 0.25$ — l'ottimo teorico p
 | `tidy(m, exponentiate = TRUE, conf.int = TRUE)` | tabella degli odds ratio |
 | `predict(m, newdata, type = "response")` | probabilità previste |
 | `anova(m0, m1, test = "Chisq")`, `AIC()` | test del rapporto di verosimiglianza, confronto tra modelli |
-| `initial_validation_split(strata = )` | suddivisione addestramento / validazione / test |
-| `roc_auc()`, `roc_curve()` con `event_level = "second"` | AUC e curva ROC |
-| `conf_mat()`, `metric_set(accuracy, sens, spec, precision)` | matrice di confusione e metriche di classificazione |
+| `sample()` dentro ogni classe, `setdiff()` | suddivisione addestramento / validazione / test |
+| `auc()`, `roc_points()` (scritte sopra) | AUC e curva ROC |
+| `table()`, `class_summary()` | matrice di confusione e metriche di classificazione |
 | residui raggruppati, grafico di calibrazione | diagnostica per esiti binari |
 
 - La regressione logistica è lineare sulla scala dei **log-odds**; i coefficienti esponenziati sono **odds ratio**.
@@ -703,6 +725,5 @@ La soglia basata sui costi è vicina a $1/(1 + 3) = 0.25$ — l'ottimo teorico p
 
 - Çetinkaya-Rundel & Hardin, *Introduction to Modern Statistics* (2a ed.), capitolo sulla regressione logistica, <https://openintro-ims.netlify.app>
 - James, Witten, Hastie & Tibshirani, *An Introduction to Statistical Learning* (2a ed.), capitolo 4, <https://www.statlearning.com>
-- Kuhn & Silge, *Tidy Modeling with R*, capitolo 9 sulle metriche di prestazione, <https://www.tmwr.org>
-- Documentazione di yardstick, <https://yardstick.tidymodels.org>
+- Fawcett (2006). An introduction to ROC analysis. *Pattern Recognition Letters*, 27(8), 861–874.
 :::

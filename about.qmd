@@ -29,7 +29,7 @@ description: "Aims, prerequisites, learning outcomes, suggested schedule and res
 - import, clean, reshape and join real data, and handle missing values in a principled way;
 - describe data with tables, summary statistics and well-designed ggplot2 graphics;
 - choose, run and interpret common tests and confidence intervals, and report effect sizes;
-- fit, diagnose, compare and interpret regression models and machine-learning models with tidymodels;
+- fit, diagnose, compare and interpret regression models and machine-learning models with their original R packages and with caret;
 - apply PCA, factor analysis, correspondence analysis and clustering methods, and critically assess their results.
 
 **Communication.** Students will be able to explain methods, assumptions, results and limitations in plain language, in written reports generated directly from code with Quarto.
@@ -44,7 +44,7 @@ The schedule is indicative; instructors can adapt it.
 | 6 | 3–4 | Functions, conditionals, loops and iteration; importing/exporting data; missing data |
 | 8 | 5–6 | Frequency tables, summary statistics, two-variable descriptions; ggplot2; correlation |
 | 12 | 7–8 | Probability by simulation; distributions; sampling distributions; bootstrap; confidence intervals; hypothesis tests; t-tests, χ² tests, non-parametric tests, ANOVA; study design |
-| 14 | 9–10 | Linear, logistic and Poisson regression; model selection; penalised regression; the ML workflow with tidymodels; trees, random forests, boosting, SVMs |
+| 14 | 9–10 | Linear, logistic and Poisson regression; model selection; penalised regression; the ML workflow written by hand; caret; trees, random forests, boosting, SVMs |
 | 10 | 11–12 | PCA, factor analysis, correspondence analysis, MDS, t-SNE/UMAP; k-means, hierarchical, DBSCAN, model-based and spectral clustering |
 | 10 | Capstone | Guided end-to-end project and presentations |
 | *optional 8–10* | 9 (40b, 43b–43e) | Likelihood; quantile regression; splines and GAMs; mixed models; survival analysis |
@@ -54,7 +54,7 @@ The schedule is indicative; instructors can adapt it.
 
 - Every lesson is a [Quarto](https://quarto.org) document: text, code and results come from the same source, so the output you see is the output the code produces.
 - Interactive exercises run in your browser with [webR](https://docs.r-wasm.org/webr/latest/) through the [quarto-live](https://r-wasm.github.io/quarto-live/) extension.
-- Machine learning uses the [tidymodels](https://www.tidymodels.org) framework; [Lesson 44](lessons/10-ml/44-ml-workflow.qmd) explains why it replaced `caret` in this course.
+- Machine learning is first written by hand in base R ([Lesson 44](lessons/10-ml/44-ml-workflow.qmd)), then done with the original package of each method, and finally with `caret` to compare models ([Lesson 49](lessons/10-ml/49-model-comparison.qmd)). The tidyverse is used for data handling and graphics, not for statistics.
 - Figures use a colour-blind-friendly palette.
 
 ## Recommended free resources

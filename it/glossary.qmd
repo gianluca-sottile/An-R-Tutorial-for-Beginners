@@ -94,6 +94,8 @@ Usa la ricerca del browser (Ctrl/Cmd + F) o la ricerca del sito per trovare un t
 
 ## P–R
 
+**Preprocessing** (*preprocessing*) — I passi che preparano i dati per un modello (per esempio imputazione, codifica dummy, standardizzazione). Ciò che imparano deve venire solo dai dati di addestramento. → [Lezione 44](lessons/10-ml/44-ml-workflow.qmd)
+
 **Pseudoreplicazione** (*pseudoreplication*) — Trattare misure ripetute della stessa unità come se fossero unità indipendenti. Rende gli errori standard troppo piccoli. → [Lezione 43d](lessons/09-regression/43d-mixed-models.qmd)
 
 **p-value** (*p-value*) — Assumendo vera l'ipotesi nulla, la probabilità di ottenere un risultato almeno altrettanto estremo di quello osservato. *Non* è la probabilità che l'ipotesi nulla sia vera. → [Lezione 33](lessons/08-inference/33-hypothesis-testing.qmd)
@@ -115,8 +117,6 @@ Usa la ricerca del browser (Ctrl/Cmd + F) o la ricerca del sito per trovare un t
 **Regressione quantilica** (*quantile regression*) — Un modello per un quantile condizionato (ad esempio la mediana o il 90° percentile) invece che per la media. → [Lezione 43b](lessons/09-regression/43b-quantile-regression.qmd)
 
 **Residuo** (*residual*) — Valore osservato meno il valore previsto dal modello. → [Lezione 38](lessons/09-regression/38-simple-regression.qmd)
-
-**Ricetta** (*recipe*) — In tidymodels, un insieme di passi di pre-elaborazione (per esempio imputazione, codifica dummy, normalizzazione) stimati solo sui dati di addestramento. → [Lezione 44](lessons/10-ml/44-ml-workflow.qmd)
 
 ## S–Z
 

@@ -32,11 +32,6 @@ source(here::here("_common.R"))
 #| label: packages
 library(dplyr)
 library(ggplot2)
-library(tidymodels)   # rsample, recipes, parsnip, workflows, yardstick
-
-# tidymodels attaches modeldata, whose own `penguins` (with different column
-# names) would mask the base-R one: make sure we use R's built-in version.
-penguins <- datasets::penguins
 ```
 
 ## 1. Why reduce dimensions?
@@ -381,41 +376,30 @@ test_pcs  <- predict(pca_train, newdata = peng[-idx, -1])
 head(round(test_pcs[, 1:2], 2), 3)
 ```
 
-With tidymodels, `step_pca()` inside a recipe takes care of it automatically: the recipe is estimated (`prep()`) on the training data only, every time — also within each cross-validation fold.
+In a predictive analysis this happens inside a function that learns from `train` and predicts `test`, so that it is repeated in every cross-validation fold ([lesson 44](../10-ml/44-ml-workflow.qmd)). Here is one: PCA, then a 5-nearest-neighbour classifier on the first `n_comp` components.
 
 ```{r}
-#| label: pca-recipe
+#| label: pca-knn
+pca_knn <- function(train, test, n_comp) {
+  pca <- prcomp(train[, -1], scale. = TRUE)          # learned on train
+  class::knn(train = predict(pca, train[, -1])[, 1:n_comp, drop = FALSE],
+             test  = predict(pca, test[, -1])[, 1:n_comp, drop = FALSE],
+             cl = train$species, k = 5)
+}
+
 set.seed(123)
-peng_split <- initial_split(peng, prop = 0.75, strata = species)
-peng_train <- training(peng_split)
-peng_test  <- testing(peng_split)
-
-pca_rec <- recipe(species ~ ., data = peng_train) |>
-  step_normalize(all_numeric_predictors()) |>
-  step_pca(all_numeric_predictors(), num_comp = 2)
-
-knn_spec <- nearest_neighbor(neighbors = 5) |>
-  set_engine("kknn") |>              # requires the kknn package
-  set_mode("classification")
-
-pca_wf  <- workflow(pca_rec, knn_spec)
-pca_fit <- fit(pca_wf, data = peng_train)
-
-augment(pca_fit, new_data = peng_test) |>
-  accuracy(truth = species, estimate = .pred_class)
+fold <- sample(rep(1:5, length.out = nrow(peng)))
+accuracy <- sapply(1:4, \(n_comp) {
+  hit <- lapply(1:5, \(k) {
+    test <- peng[fold == k, ]
+    pca_knn(peng[fold != k, ], test, n_comp) == test$species
+  })
+  mean(unlist(hit))
+})
+round(setNames(accuracy, paste(1:4, "PC")), 3)
 ```
 
-You can inspect the loadings learned on the training data with `tidy()`:
-
-```{r}
-#| label: pca-tidy
-prep(pca_rec) |>
-  tidy(number = 2) |>                # the 2nd step = step_pca
-  filter(component %in% c("PC1", "PC2"))
-```
-
-To choose the number of components for prediction, set `num_comp = tune()` and tune it with cross-validation like any other hyperparameter.
-
+The number of components is a tuning parameter like any other, chosen by cross-validation. Note that it answers a different question from the scree plot: not "how much variance is kept?" but "how well can we *predict* the species?". A component with little variance can still be useful for prediction, and the first one is not necessarily the most useful.
 ::: {.callout-note .deeper collapse="true"}
 ## Going deeper: PCA via the singular value decomposition
 
@@ -450,7 +434,7 @@ all.equal(abs(s$u %*% diag(s$d)), abs(unname(pca_iris$x)))  # scores
 1. **Forgetting to standardise** variables measured in different units: the variable with the largest numbers wins PC1.
 2. **Applying the Kaiser rule to unstandardised data**, or treating "eigenvalue > 1" as a law. Compare several rules; parallel analysis is more trustworthy.
 3. **Interpreting the sign of a component** ("PC1 is negative, so flowers are small"). Signs are arbitrary; interpret the pattern.
-4. **Running PCA on all data before splitting** for a predictive model (leakage). Put `step_pca()` in a recipe, or use `predict()` on a PCA fitted to the training set.
+4. **Running PCA on all data before splitting** for a predictive model (leakage). Use `predict()` on a PCA fitted to the training set, inside every fold.
 5. **Passing non-numeric columns or `NA`s** to `prcomp()`. Select numeric columns and handle missing values first (`prcomp()` stops with "infinite or missing values in 'x'").
 6. **Expecting PCA to find groups.** PCA maximises variance; groups may or may not line up with the first components. It is also **linear**: curved structure needs other tools ([t-SNE and UMAP](54-tsne-umap.qmd)).
 :::
@@ -585,7 +569,7 @@ Both Kaiser and parallel analysis keep **two** components (PC1 + PC2 ≈ 84% of 
 | `pca$x` | scores (coordinates of the observations) |
 | `biplot(pca)` | scores and variables in one plot |
 | `predict(pca, newdata)` | project new data with the *training* transformation |
-| `step_pca()` | PCA inside a tidymodels recipe (no leakage) |
+| `predict(pca, newdata)` | Scores of new data with the training loadings (no leakage) |
 
 - A principal component is the **direction of maximum variance**; the next one is perpendicular and collects what is left.
 - **Standardise** when variables have different units.
@@ -597,6 +581,5 @@ Both Kaiser and parallel analysis keep **two** components (PC1 + PC2 ≈ 84% of 
 ## Further reading
 
 - James, Witten, Hastie & Tibshirani, *An Introduction to Statistical Learning* (2e), chapter 12, <https://www.statlearning.com>
-- Kuhn & Silge, *Tidy Modeling with R*, chapter 16 "Dimensionality reduction", <https://www.tmwr.org>
-- `recipes::step_pca()` documentation, <https://recipes.tidymodels.org/reference/step_pca.html>
+- Jolliffe & Cadima (2016). Principal component analysis: a review and recent developments. *Philosophical Transactions of the Royal Society A*, 374, 20150202. <https://doi.org/10.1098/rsta.2015.0202>
 :::

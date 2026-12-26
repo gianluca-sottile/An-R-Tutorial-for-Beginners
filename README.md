@@ -13,7 +13,7 @@
 - **73 lessons** in four levels: R foundations → describe & explore → uncertainty & inference → models & learning (+ optional deep learning and a capstone project)
 - **360+ exercises** with hints and solutions, **130+ of them runnable in the browser** (webR) — nothing to install
 - Intuition first: every statistical idea starts from a concrete problem, a plot or a simulation; formulas live in collapsible "Going deeper" boxes
-- Modern, reproducible R: native pipe, tidyverse, **tidymodels**, Quarto, project-based workflows
+- Modern, reproducible R: native pipe, tidyverse, the original modelling packages (`lme4`, `survival`, `mgcv`, `glmnet`, `ranger`, `xgboost`…) and **caret** for model comparison, Quarto, project-based workflows
 - Can support a university module of up to **9 ECTS / 72 hours**
 - 🇮🇹 **Italian version** of the whole course (except the optional deep-learning track): <https://gianluca-sottile.github.io/An-R-Tutorial-for-Beginners/it/>
 

@@ -31,7 +31,7 @@ La versione italiana copre tutti i quattro livelli e il progetto finale; solo il
 - importare, pulire, ristrutturare e unire dati reali, e gestire i valori mancanti in modo fondato;
 - descrivere i dati con tabelle, statistiche di sintesi e grafici ggplot2 ben progettati;
 - scegliere, eseguire e interpretare i test e gli intervalli di confidenza più comuni, e riportare la dimensione dell'effetto;
-- stimare, diagnosticare, confrontare e interpretare modelli di regressione e modelli di machine learning con tidymodels;
+- stimare, diagnosticare, confrontare e interpretare modelli di regressione e modelli di machine learning con i loro pacchetti R originali e con caret;
 - applicare PCA, analisi fattoriale, analisi delle corrispondenze e metodi di clustering, valutandone criticamente i risultati.
 
 **Comunicazione.** Gli studenti sapranno spiegare metodi, assunzioni, risultati e limiti in un linguaggio semplice, in relazioni scritte generate direttamente dal codice con Quarto.
@@ -46,7 +46,7 @@ Il calendario è indicativo; i docenti possono adattarlo.
 | 6 | 3–4 | Funzioni, istruzioni condizionali, cicli e iterazione; importare/esportare dati; dati mancanti |
 | 8 | 5–6 | Tabelle di frequenza, statistiche di sintesi, descrizione di due variabili; ggplot2; correlazione |
 | 12 | 7–8 | Probabilità tramite simulazione; distribuzioni; distribuzioni campionarie; bootstrap; intervalli di confidenza; test d'ipotesi; test t, test χ², test non parametrici, ANOVA; disegno dello studio |
-| 14 | 9–10 | Regressione lineare, logistica e di Poisson; selezione del modello; regressione penalizzata; il flusso di lavoro del machine learning con tidymodels; alberi, random forest, boosting, SVM |
+| 14 | 9–10 | Regressione lineare, logistica e di Poisson; selezione del modello; regressione penalizzata; il flusso di lavoro del machine learning scritto a mano; caret; alberi, random forest, boosting, SVM |
 | 10 | 11–12 | PCA, analisi fattoriale, analisi delle corrispondenze, MDS, t-SNE/UMAP; k-means, clustering gerarchico, DBSCAN, clustering basato su modelli e spettrale |
 | 10 | Progetto finale | Progetto guidato dall'inizio alla fine e presentazioni |
 | *facoltative 8–10* | 9 (40b, 43b–43e) | Verosimiglianza; regressione quantilica; spline e GAM; modelli misti; analisi della sopravvivenza |
@@ -56,7 +56,7 @@ Il calendario è indicativo; i docenti possono adattarlo.
 
 - Ogni lezione è un documento [Quarto](https://quarto.org): testo, codice e risultati provengono dallo stesso sorgente, quindi l'output che vedi è quello che il codice produce.
 - Gli esercizi interattivi vengono eseguiti nel browser con [webR](https://docs.r-wasm.org/webr/latest/) tramite l'estensione [quarto-live](https://r-wasm.github.io/quarto-live/).
-- Il machine learning usa il framework [tidymodels](https://www.tidymodels.org); la [Lezione 44](lessons/10-ml/44-ml-workflow.qmd) spiega perché in questo corso ha sostituito `caret`.
+- Il machine learning viene prima scritto a mano in R base ([Lezione 44](lessons/10-ml/44-ml-workflow.qmd)), poi svolto con il pacchetto originale di ciascun metodo, e infine con `caret` per confrontare i modelli ([Lezione 49](lessons/10-ml/49-model-comparison.qmd)). Il tidyverse serve a gestire i dati e a fare grafici, non a fare statistica.
 - Le figure usano una tavolozza di colori adatta a chi ha deficit nella percezione dei colori.
 
 ## Risorse gratuite consigliate

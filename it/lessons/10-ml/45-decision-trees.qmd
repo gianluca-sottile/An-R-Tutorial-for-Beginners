@@ -1,7 +1,7 @@
 ---
 title: "Alberi decisionali"
 subtitle: "Prevedere ponendo una sequenza di domande sì/no — e sapere quando smettere di chiedere"
-description: "Come gli alberi di classificazione e di regressione scelgono le suddivisioni (Gini, entropia, somma dei quadrati), come la potatura per costo-complessità e la regola dell'errore standard ne controllano la dimensione, come leggerli con rpart.plot, come ottimizzarli con tidymodels e perché la loro instabilità motiva i metodi d'insieme."
+description: "Come gli alberi di classificazione e di regressione scelgono le suddivisioni (Gini, entropia, somma dei quadrati), come la potatura per costo-complessità e la regola dell'errore standard ne controllano la dimensione, come leggerli con rpart.plot, come ottimizzarli con la convalida incrociata e perché la loro instabilità motiva i metodi d'insieme."
 ---
 
 ::: {.lesson-meta}
@@ -16,7 +16,7 @@ Al termine di questa lezione sarai in grado di:
 - spiegare come si fa crescere un albero con la **suddivisione binaria ricorsiva**, e calcolare a mano l'**impurità di Gini** e l'**entropia** per una suddivisione;
 - far crescere la suddivisione di un **albero di regressione** e spiegare che cosa minimizza;
 - controllare la dimensione dell'albero con la **potatura per costo-complessità** e applicare correttamente la **regola 1-SE**;
-- stimare, rappresentare e leggere un albero con `rpart` e `rpart.plot`, e ottimizzarlo con `decision_tree()` in tidymodels;
+- stimare, rappresentare e leggere un albero con `rpart` e `rpart.plot`, e ottimizzarlo con la convalida incrociata della lezione 44;
 - mostrare che gli alberi sono **instabili** e spiegare perché questo motiva i metodi d'insieme.
 :::
 
@@ -28,13 +28,10 @@ source(here::here("_common.R"))
 
 ```{r}
 #| label: packages
-library(tidymodels)
-library(rpart)        # motore per gli alberi decisionali
+library(rpart)        # alberi decisionali
 library(rpart.plot)   # grafici degli alberi
+library(ggplot2)
 
-# tidymodels carica modeldata, il cui `penguins` (con nomi di colonna diversi)
-# oscurerebbe quello di R base: assicuriamoci di usare la versione di R.
-penguins <- datasets::penguins
 ```
 
 ## 1. Perché gli alberi? Il gioco delle "20 domande"
@@ -55,24 +52,16 @@ Usiamo la stessa preparazione dei dati del Titanic della [lezione sul flusso di 
 
 ```{r}
 #| label: titanic-data
-titanic <- readr::read_csv(data_path("titanic_data.csv"),
-                           na = c("", "NA", "?"), show_col_types = FALSE) |>
-  select(survived, pclass, sex, age, sibsp, parch, fare, embarked) |>
-  mutate(
-    survived = factor(survived, levels = c(1, 0), labels = c("yes", "no")),
-    pclass   = factor(pclass, levels = 1:3, labels = c("1st", "2nd", "3rd")),
-    sex      = factor(sex),
-    embarked = factor(embarked)
-  )
+source(here::here("R", "ml_helpers.R"))     # le funzioni della lezione 44
+titanic <- read_titanic(data_path("titanic_data.csv"))
 
 set.seed(2026)
-titanic_split <- initial_split(titanic, prop = 0.75, strata = survived)
-titanic_train <- training(titanic_split)
-titanic_test  <- testing(titanic_split)
+in_train <- stratified_split(titanic$survived, prop = 0.75)
+titanic_train <- titanic[in_train, ]
+titanic_test  <- titanic[-in_train, ]
 set.seed(2026)
-titanic_folds <- vfold_cv(titanic_train, v = 5, strata = survived)
-titanic_metrics <- metric_set(roc_auc, accuracy, sensitivity, specificity,
-                              brier_class, mn_log_loss)
+fold <- stratified_folds(titanic_train$survived, v = 5)
+
 ```
 
 ## 2. Come un albero di classificazione sceglie una suddivisione
@@ -258,7 +247,7 @@ Le righe di `cptable` sono ordinate dall'albero più semplice (`cp` più grande)
 
 ```{r}
 #| label: fig-tree-1se
-#| fig-cap: "L'albero potato (regola 1-SE). Ogni riquadro mostra la classe prevista, la probabilità prevista di ciascuna classe (yes, no) e la percentuale di passeggeri di addestramento nel nodo."
+#| fig-cap: "L'albero potato (regola 1-SE). Ogni riquadro mostra la classe prevista, la probabilità prevista di ciascuna classe (no, yes) e la percentuale di passeggeri di addestramento nel nodo."
 rpart.plot(tree_1se, extra = 104, under = TRUE)
 ```
 
@@ -269,79 +258,75 @@ Leggi un percorso dalla radice a una foglia come una regola. La prima suddivisio
 rpart.rules(tree_1se, cover = TRUE)
 ```
 
-Per una risposta a due classi, `rpart.rules()` stampa la probabilità stimata del **secondo** livello della risposta (qui `no`, cioè la morte) — controlla l'intestazione di colonna che stampa. `cover` è la percentuale di passeggeri di addestramento che seguono ciascuna regola.
+Per una risposta a due classi, `rpart.rules()` stampa la probabilità stimata del **secondo** livello della risposta (qui `yes`, cioè la sopravvivenza) — controlla l'intestazione di colonna che stampa. `cover` è la percentuale di passeggeri di addestramento che seguono ciascuna regola.
 
-## 5. Ottimizzare un albero con tidymodels
+## 5. Ottimizzare un albero con la convalida incrociata del corso
 
-La CV di `rpart` è comoda ma specifica di rpart. In tidymodels ottimizziamo l'albero come qualsiasi altro modello, con gli stessi gruppi e le stesse metriche della regressione logistica della lezione 44, così i risultati sono direttamente confrontabili.
-
-```{r}
-#| label: tm-spec
-tree_spec <- decision_tree(cost_complexity = tune(), tree_depth = tune(),
-                           min_n = 10) |>
-  set_engine("rpart") |>
-  set_mode("classification")
-
-tree_rec <- recipe(survived ~ ., data = titanic_train) |>
-  step_impute_median(all_numeric_predictors()) |>
-  step_impute_mode(all_nominal_predictors())
-
-tree_wf <- workflow() |>
-  add_recipe(tree_rec) |>
-  add_model(tree_spec)
-```
-
-Gli alberi non richiedono né variabili dummy né normalizzazione, quindi la recipe si limita a imputare i valori mancanti (rpart potrebbe gestirli anche da solo; imputare mantiene la pipeline identica tra i modelli).
+La CV interna di `rpart` è comoda ma specifica di quel pacchetto, e misura il tasso di errata classificazione. Per confrontare l'albero con altri modelli lo valutiamo come la regressione logistica della lezione 44: stessi gruppi, stesse metriche. Serve una funzione che impari da `train` e restituisca le probabilità per `test`; `cp` e `maxdepth` sono i suoi parametri da ottimizzare:
 
 ```{r}
-#| label: tm-grid
-tree_grid <- grid_regular(cost_complexity(),
-                          tree_depth(range = c(1L, 10L)),
-                          levels = c(5, 4))
-nrow(tree_grid)
-
-set.seed(2026)
-tree_res <- tune_grid(tree_wf, resamples = titanic_folds,
-                      grid = tree_grid, metrics = titanic_metrics)
+#| label: fit-tree
+fit_tree <- function(train, test, cp, maxdepth) {
+  model <- rpart(survived ~ ., data = train, method = "class",
+                 control = rpart.control(cp = cp, maxdepth = maxdepth,
+                                         minsplit = 10, xval = 0))
+  predict(model, newdata = test, type = "prob")[, "yes"]
+}
 ```
 
-Una griglia di `r nrow(tree_grid)` combinazioni × 5 gruppi = `r 5 * nrow(tree_grid)` stime; gli alberi sono veloci, quindi bastano pochi secondi.
+Gli alberi non richiedono né variabili dummy né scalatura, e `rpart` gestisce da solo i valori mancanti, quindi non c'è alcun preprocessing. `xval = 0` disattiva la sua CV interna, che qui non usiamo.
+
+```{r}
+#| label: tune-tree
+tree_grid <- expand.grid(cp = c(0.001, 0.003, 0.01, 0.03),
+                         maxdepth = c(1, 2, 4, 7, 10))
+tree_cv <- tune_cv(tree_grid, titanic_train, fold, fit_tree)
+head(tree_cv[order(-tree_cv$roc_auc), ], 5)
+```
+
+`tune_cv()` (in `R/ml_helpers.R`) è un ciclo: per ogni riga della griglia ripete la convalida incrociata della lezione 44 e conserva l'AUC media, il suo errore standard e il Brier score. Sono `r nrow(tree_grid)` combinazioni × 5 gruppi = `r 5 * nrow(tree_grid)` alberi, in meno di un secondo.
 
 ```{r}
 #| label: fig-tune-tree
-#| fig-cap: "Prestazioni degli alberi in convalida incrociata per costo-complessità e profondità massima."
-autoplot(tree_res, metric = c("roc_auc", "brier_class"))
+#| fig-cap: "AUC in convalida incrociata degli alberi per parametro di complessità e profondità massima. Barre: un errore standard."
+ggplot(tree_cv, aes(cp, roc_auc, colour = factor(maxdepth))) +
+  geom_errorbar(aes(ymin = roc_auc - std_err, ymax = roc_auc + std_err),
+                width = 0.05, alpha = 0.5) +
+  geom_line(linewidth = 0.8) +
+  geom_point() +
+  scale_x_log10() +
+  labs(x = "cp (scala logaritmica)", y = "AUC in convalida incrociata",
+       colour = "Profondità massima")
+```
+
+Anche qui vale la regola 1-SE: tra le combinazioni entro un errore standard dalla migliore, prendi la **più semplice**, cioè la meno profonda e, a parità di profondità, la più potata.
+
+```{r}
+#| label: choose-tree
+top <- tree_cv[which.max(tree_cv$roc_auc), ]
+ok <- subset(tree_cv, roc_auc >= top$roc_auc - top$std_err)
+best_tree <- ok[order(ok$maxdepth, -ok$cp), ][1, ]
+rbind(best = top, one_se = best_tree)
+```
+
+Confronta le due righe: la regola accetta un'AUC leggermente più bassa in cambio di un albero di profondità `r best_tree$maxdepth` invece di `r top$maxdepth`. Il risultato è anche rassicurante: è esattamente l'albero ottenuto con la potatura nella sezione 4. Due strade, stessa destinazione. Ora la valutazione finale, una sola volta, sull'insieme di test:
+
+```{r}
+#| label: final-tree
+tree_prob <- fit_tree(titanic_train, titanic_test,
+                      cp = best_tree$cp, maxdepth = best_tree$maxdepth)
+round(class_metrics(titanic_test$survived, tree_prob), 3)
 ```
 
 ```{r}
-#| label: tm-best
-show_best(tree_res, metric = "roc_auc", n = 5)
-
-best_tree <- select_by_one_std_err(tree_res, desc(cost_complexity),
-                                   tree_depth, metric = "roc_auc")
-best_tree
-```
-
-`select_best()` restituirebbe la combinazione con la AUC media più alta. `select_by_one_std_err()` implementa la regola 1-SE: tra le combinazioni entro un errore standard dalla migliore, restituisce la **più semplice**, dove definiamo "semplice" ordinando per `desc(cost_complexity)` (più potatura) e poi per `tree_depth` (meno profondo).
-
-```{r}
-#| label: tm-final
-tree_final <- tree_wf |>
-  finalize_workflow(best_tree) |>
-  last_fit(titanic_split, metrics = titanic_metrics)
-collect_metrics(tree_final)
-```
-
-```{r}
-#| label: fig-tm-tree
+#| label: fig-tuned-tree
 #| fig-cap: "L'albero ottimizzato, stimato sull'intero insieme di addestramento."
-tree_final |>
-  extract_workflow() |>
-  extract_fit_engine() |>
-  rpart.plot(extra = 104, under = TRUE)
+final_tree <- rpart(survived ~ ., data = titanic_train, method = "class",
+                    control = rpart.control(cp = best_tree$cp,
+                                            maxdepth = best_tree$maxdepth,
+                                            minsplit = 10))
+rpart.plot(final_tree, extra = 104, under = TRUE)
 ```
-
-`extract_fit_engine()` restituisce l'oggetto `rpart` sottostante, quindi tutti gli strumenti di rpart (`rpart.plot()`, `rpart.rules()`, `printcp()`) funzionano su di esso.
 
 ## 6. Gli alberi sono instabili
 
@@ -366,12 +351,13 @@ La prima suddivisione (sesso) è stabile, perché il suo segnale è forte. Sotto
 
 ```{r}
 #| label: boot-pred
-passenger <- tibble(
+passenger <- data.frame(
   pclass = factor("2nd", levels = levels(titanic$pclass)),
   sex = factor("male", levels = levels(titanic$sex)),
   age = 30, sibsp = 0, parch = 0, fare = 13,
   embarked = factor("S", levels = levels(titanic$embarked))
 )
+
 set.seed(45)
 p_boot <- replicate(50, {
   idx <- sample(nrow(titanic_train), replace = TRUE)
@@ -389,7 +375,7 @@ Il rimedio naturale è **mediare molti alberi**: la media riduce la varianza. È
 ::: {.callout-warning .pitfall}
 ## Errori comuni
 
-1. **Tenere l'albero non potato.** Un albero fatto crescere finché le foglie sono pure ha un errore di training quasi nullo e prestazioni di test scarse. Pota (oppure ottimizza `cost_complexity` / `tree_depth` / `min_n`).
+1. **Tenere l'albero non potato.** Un albero fatto crescere finché le foglie sono pure ha un errore di training quasi nullo e prestazioni di test scarse. Pota (oppure ottimizza `cp`, `maxdepth` e `minsplit`).
 2. **Chiamare "albero 1-SE" l'albero con `xerror` minimo.** La regola 1-SE sceglie l'albero *più semplice* entro un ES dal minimo.
 3. **Interpretare troppo la struttura.** Un campione diverso potrebbe dare un albero diverso; interpreta solo le suddivisioni forti e stabili.
 4. **Leggere `rel error` di `printcp()` come errore di test.** È l'errore di training; usa `xerror`.
@@ -466,7 +452,7 @@ i_1se <- which(cpt[, "xerror"] <= cpt[i_min, "xerror"] + cpt[i_min, "xstd"])[1]
 ## Soluzione
 ```r
 peng_tree <- rpart(body_mass ~ ., method = "anova",
-                   data = select(penguins, -year))
+                   data = subset(penguins, select = -year))
 rpart.plot(peng_tree)
 ```
 Poiché ora l'albero può scegliere tra tutti i predittori (compresi `species` e `sex`), la prima suddivisione non deve per forza essere sulla lunghezza delle pinne: l'algoritmo prende l'unica suddivisione con la maggiore riduzione di SSE tra tutte le variabili. Confronta la suddivisione alla radice nel grafico con la soglia `r sp$cut` mm trovata sopra. Le foglie mostrano la massa corporea media (in grammi) e la percentuale di pinguini.
@@ -504,8 +490,8 @@ length(unique(var_sets))
 | `printcp()`, `plotcp()`, `prune()` | Percorso di costo-complessità e potatura |
 | Regola 1-SE | Albero più semplice entro 1 ES dall'errore di CV minimo |
 | `rpart.plot()`, `rpart.rules()` | Rappresentare / elencare le regole |
-| `decision_tree(cost_complexity, tree_depth, min_n)` | Specifica in tidymodels (`set_engine("rpart")`) |
-| `select_by_one_std_err()` | Regola 1-SE per qualsiasi risultato di ottimizzazione |
+| `rpart.control(cp, maxdepth, minsplit)` | Parametri da ottimizzare di un albero |
+| `tune_cv(grid, data, fold, fit_tree)` | Convalida incrociata per ogni riga di una griglia (funzione del corso) |
 
 - Gli alberi dividono i dati in modo greedy con la domanda che riduce di più l'impurità.
 - Gli alberi grandi sovradattano; la **potatura** scambia un po' di distorsione con molta meno varianza.
@@ -517,5 +503,5 @@ length(unique(var_sets))
 
 - James, Witten, Hastie & Tibshirani, *An Introduction to Statistical Learning* (2a ed.), capitolo 8, <https://www.statlearning.com>
 - Therneau & Atkinson, *An Introduction to Recursive Partitioning Using the RPART Routines* (vignette di rpart), <https://cran.r-project.org/package=rpart>
-- Kuhn & Silge, *Tidy Modeling with R*, capitoli sull'ottimizzazione, <https://www.tmwr.org>
+- Breiman, Friedman, Olshen & Stone, *Classification and Regression Trees*, Wadsworth, 1984
 :::

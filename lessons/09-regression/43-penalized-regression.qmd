@@ -1,7 +1,7 @@
 ---
 title: "Penalized regression: ridge, lasso and elastic net"
 subtitle: "Trading a little bias for a lot of stability — and letting the data choose how much"
-description: "Why least squares becomes unstable with many or correlated predictors, how ridge, lasso and elastic net shrink coefficients, how to choose the penalty with cross-validation (lambda.min versus lambda.1se), how the lasso selects variables when p > n, and how to tune the same model with tidymodels."
+description: "Why least squares becomes unstable with many or correlated predictors, how ridge, lasso and elastic net shrink coefficients, how to choose the penalty with cross-validation (lambda.min versus lambda.1se), how the lasso selects variables when p > n, and how to tune an elastic net with repeated cross-validation."
 aliases:
   - ../../R-course_lesson-36.html
 ---
@@ -19,7 +19,7 @@ By the end of this lesson you will be able to:
 - describe **ridge**, **lasso** and **elastic net** and the role of the two tuning parameters $\lambda$ and $\alpha$;
 - prepare a design matrix correctly and fit penalized models with **glmnet**, reading **coefficient paths** and **cross-validation curves**;
 - choose $\lambda$ with `cv.glmnet()` and explain why **`lambda.1se`** gives a simpler, more stable model than `lambda.min`;
-- compare penalized models with OLS by **repeated cross-validation**, and tune an elastic net with **tidymodels**.
+- compare penalized models with OLS by **repeated cross-validation**, and tune an elastic net in the same way.
 :::
 
 ```{r}
@@ -31,8 +31,9 @@ source(here::here("_common.R"))
 ```{r}
 #| label: packages
 library(glmnet)
-library(tidymodels)   # rsample, recipes, parsnip, workflows, tune,
-                      # yardstick, dials + dplyr, ggplot2, tidyr, tibble
+library(ggplot2)
+library(dplyr)
+
 ```
 
 ## 1. Why penalize?
@@ -157,7 +158,7 @@ The two tuning parameters:
 ::: {.callout-important}
 ## Standardise the predictors
 
-The penalty treats all coefficients alike, but the size of a coefficient depends on the **units** of its predictor: the coefficient of weight in tonnes is 1000 times that of weight in kilograms. Without standardisation, the penalty would depend on arbitrary unit choices. `glmnet()` therefore **standardises the predictors internally** (`standardize = TRUE`, the default) and reports the coefficients back on the **original** scale. In tidymodels we standardise explicitly with `step_normalize()` in a recipe (Section 10).
+The penalty treats all coefficients alike, but the size of a coefficient depends on the **units** of its predictor: the coefficient of weight in tonnes is 1000 times that of weight in kilograms. Without standardisation, the penalty would depend on arbitrary unit choices. `glmnet()` therefore **standardises the predictors internally** (`standardize = TRUE`, the default) and reports the coefficients back on the **original** scale. 
 :::
 
 ::: {.callout-note .deeper collapse="true"}
@@ -457,90 +458,59 @@ tibble(j = 1:p,
 `glmnet` reports no standard errors or p-values, and for good reason: the coefficients are deliberately biased, and the selection of variables was made with the same data. Running `lm()` on the variables selected by the lasso and reading its p-values has the same problem as stepwise selection ([Model selection](40-model-selection.qmd), Section 4). Valid post-selection inference requires special methods (for example the **selectiveInference** package) and is beyond this course. Use penalized models when the goal is **prediction**, or as an exploratory screen.
 :::
 
-## 10. The same with tidymodels
+## 10. Tuning $\alpha$ and $\lambda$ together, with repeated CV
 
-In the machine-learning lessons that follow, models are built with **tidymodels** ([The machine-learning workflow](../10-ml/44-ml-workflow.qmd)). The glmnet model is `linear_reg()` with two tuning parameters: `penalty` (= $\lambda$) and `mixture` (= $\alpha$).
-
-**Recipe** — the preprocessing, estimated on the training data inside each resample:
+`cv.glmnet()` tunes $\lambda$ for a given $\alpha$, on one random set of folds. With 32 cars the answer changes with the folds. The remedy is to **repeat** the cross-validation and average the error curves. Two precautions: all values of $\alpha$ must be evaluated on the *same* folds (`foldid`), and on the same grid of $\lambda$, otherwise the curves cannot be averaged.
 
 ```{r}
-#| label: tm-recipe
-cars_rec <- recipe(mpg ~ ., data = cars) |>
-  step_dummy(all_nominal_predictors()) |>       # k - 1 dummies per factor
-  step_normalize(all_numeric_predictors())      # mean 0, SD 1
-```
+#| label: repeated-cv
+lambda_grid <- 10^seq(1, -3, length.out = 40)
+alpha_grid  <- c(0, 0.25, 0.5, 0.75, 1)
 
-`step_dummy()` creates $k - 1$ indicator columns per factor (the same coding as `model.matrix(...)[, -1]`), and `step_normalize()` standardises every predictor, including the dummies, so that the penalty treats them on a common scale.
-
-**Model and workflow:**
-
-```{r}
-#| label: tm-model
-enet_spec <- linear_reg(penalty = tune(), mixture = tune()) |>
-  set_engine("glmnet")
-
-enet_wf <- workflow() |>
-  add_recipe(cars_rec) |>
-  add_model(enet_spec)
-```
-
-**Resamples and grid.** With only 32 cars we use repeated 5-fold CV and skip a separate test set; with a larger dataset you would first set one aside with `initial_split()` and evaluate the final model on it once with `last_fit()`. (Stratifying the folds by a numeric outcome needs more observations than we have, so we do not use `strata` here.)
-
-```{r}
-#| label: tm-tune
 set.seed(2026)
-cars_folds <- vfold_cv(cars, v = 5, repeats = 5)
+fold_sets <- replicate(20, sample(rep(1:5, length.out = nrow(X))))
 
-enet_grid <- tidyr::expand_grid(
-  penalty = 10^seq(-3, 1, length.out = 30),
-  mixture = c(0, 0.25, 0.5, 0.75, 1)
-)
-
-enet_res <- tune_grid(enet_wf, resamples = cars_folds, grid = enet_grid,
-                      metrics = metric_set(rmse))
+enet_cv <- do.call(rbind, lapply(alpha_grid, \(a) {
+  # one column of CV errors (MSE) for each repetition
+  mse <- apply(fold_sets, 2, \(f) {
+    cv.glmnet(X, y, alpha = a, lambda = lambda_grid, foldid = f)$cvm
+  })
+  data.frame(alpha = a, lambda = lambda_grid, rmse = sqrt(rowMeans(mse)))
+}))
 ```
 
 ```{r}
-#| label: fig-tm-tune
-#| fig-cap: "Cross-validated RMSE of the elastic net for each combination of penalty (x axis, log scale) and mixture (colour)."
-autoplot(enet_res)
+#| label: fig-repeated-cv
+#| fig-cap: "RMSE of the elastic net for each lambda and alpha, averaged over 20 repetitions of 5-fold CV. The strongest penalty is on the left, as in the other plots of this lesson."
+ggplot(enet_cv, aes(-log(lambda), rmse, colour = factor(alpha))) +
+  geom_line(linewidth = 0.9) +
+  labs(x = expression(-log(lambda)), y = "Cross-validated RMSE (mpg)",
+       colour = expression(alpha))
 ```
-
-**Choosing the parameters:**
 
 ```{r}
-#| label: tm-select
-show_best(enet_res, metric = "rmse", n = 5)
-
-best_rmse <- select_best(enet_res, metric = "rmse")
-best_1se <- select_by_one_std_err(enet_res, desc(penalty), metric = "rmse")
-bind_rows(best = best_rmse, one_se = best_1se, .id = "rule")
+#| label: repeated-best
+enet_cv |>
+  slice_min(rmse, n = 1, by = alpha)
+best_enet <- enet_cv[which.min(enet_cv$rmse), ]
 ```
 
-`select_best()` is the analogue of `lambda.min`. `select_by_one_std_err()` implements the one-standard-error rule: among the combinations whose mean RMSE is within one standard error of the best, it returns the **simplest**, where we define "simplest" by sorting on `desc(penalty)` — the largest penalty first. This is the analogue of `lambda.1se`.
-
-**Final model** — refit on all the data with the chosen parameters:
+The best values of $\alpha$ differ by `r round(diff(range(tapply(enet_cv$rmse, enet_cv$alpha, min))), 2)` mpg at most: the choice of $\alpha$ is a matter of taste here (few predictors or all of them?), while a bad $\lambda$ costs much more. We refit on all the cars with the best pair:
 
 ```{r}
-#| label: tm-final
-final_fit <- enet_wf |>
-  finalize_workflow(best_1se) |>
-  fit(data = cars)
-
-final_fit |>
-  extract_fit_parsnip() |>
-  tidy() |>
-  filter(estimate != 0)
+#| label: repeated-final
+final_fit <- glmnet(X, y, alpha = best_enet$alpha, lambda = lambda_grid)
+b_final <- coef(final_fit, s = best_enet$lambda)[, 1]
+round(b_final[b_final != 0], 3)
 ```
 
-These coefficients are on the **standardised** scale (because of `step_normalize()`): each is the change in mpg for a one-standard-deviation change in the predictor, which makes their sizes directly comparable. The fitted workflow can be used with `predict(final_fit, new_data = ...)`, and the recipe is applied to new data automatically.
-
+These coefficients are on the original scale of the predictors: `glmnet` standardises internally and transforms back. The RMSE of the best pair is slightly optimistic, because it is the smallest of `r nrow(enet_cv)` values: an honest estimate needs the nested CV of section 8.
 ::: {.callout-warning .pitfall}
 ## Common pitfalls
 
 1. **Calling `lambda.min` the parsimonious choice.** It is the other way round: `lambda.1se` has the *larger* penalty, the smaller coefficients and (for the lasso) fewer predictors.
 2. **Drawing the chosen $\lambda$ in the wrong place.** `plot(fit, xvar = "lambda")` uses $-\log(\lambda)$ on the x axis in current versions of glmnet, so the line is `abline(v = -log(cv$lambda.1se))`. Older versions used $+\log(\lambda)$: read the axis label before you add anything to the plot.
-3. **Including all levels of a factor plus an intercept** (`model.matrix(y ~ . - 1)`). Use `model.matrix(y ~ ., data)[, -1]` or `step_dummy()`.
+3. **Including all levels of a factor plus an intercept** (`model.matrix(y ~ . - 1)`). Use `model.matrix(y ~ ., data)[, -1]`.
 4. **Not standardising** when you fit penalties outside glmnet (or turning off `standardize`). The penalty would then depend on the units of measurement.
 5. **Judging the model on one tiny test set** or choosing $\lambda$ with the data used to evaluate it. Use (repeated, nested) cross-validation.
 6. **Reading p-values after lasso selection**, or interpreting the lasso's choice among correlated predictors as evidence that the dropped ones are irrelevant.
@@ -588,7 +558,7 @@ for (s in 1:5) {
       names(b)[b != 0], "\n")
 }
 ```
-With only 32 cars, `lambda.1se` moves noticeably from seed to seed, and so can the number of predictors kept: some predictors (weight, for instance) tend to survive in most runs, others come and go. A more stable choice can be obtained by averaging the CV curves over several runs (or using repeated CV, as in tidymodels), but the lesson is general: variable selection from small samples should be treated with caution.
+With only 32 cars, `lambda.1se` moves noticeably from seed to seed, and so can the number of predictors kept: some predictors (weight, for instance) tend to survive in most runs, others come and go. A more stable choice can be obtained by averaging the CV curves over several runs, as in section 10, but the lesson is general: variable selection from small samples should be treated with caution.
 :::
 :::
 
@@ -702,9 +672,7 @@ As $\lambda$ grows the **variance** falls steadily (from about 1.5 at $\lambda =
 | `cv.glmnet(X, y, alpha, foldid = )` | CV error over the $\lambda$ path |
 | `lambda.min`, `lambda.1se` | best CV error; most regularised within 1 SE (simpler, more stable) |
 | `coef(cv, s = "lambda.1se")`, `predict(cv, newx, s = )` | coefficients and predictions at a chosen $\lambda$ |
-| `linear_reg(penalty = tune(), mixture = tune()) \|> set_engine("glmnet")` | the same model in tidymodels |
-| `step_dummy()`, `step_normalize()` | dummy coding and standardisation inside a recipe |
-| `tune_grid()`, `select_best()`, `select_by_one_std_err(..., desc(penalty))` | tuning and the one-standard-error rule |
+| `cv.glmnet(X, y, alpha, lambda = grid, foldid = f)` repeated | tune $\alpha$ and $\lambda$ on the same folds, averaging the curves |
 
 - Penalization **shrinks** coefficients, trading a little bias for a large reduction in variance.
 - **Ridge** keeps all predictors; the **lasso** sets some exactly to zero; the **elastic net** mixes the two.
@@ -717,6 +685,5 @@ As $\lambda$ grows the **variance** falls steadily (from about 1.5 at $\lambda =
 
 - James, Witten, Hastie & Tibshirani, *An Introduction to Statistical Learning* (2e), chapter 6, <https://www.statlearning.com>
 - Hastie, Qian & Tay, *An Introduction to glmnet* (package vignette), <https://glmnet.stanford.edu/articles/glmnet.html>
-- Kuhn & Silge, *Tidy Modeling with R*, chapters 12–13 on tuning, <https://www.tmwr.org>
-- Hastie, Tibshirani & Wainwright, *Statistical Learning with Sparsity: The Lasso and Generalizations*, <https://hastie.su.domains/StatLearnSparsity/>
+- Zou & Hastie (2005). Regularization and variable selection via the elastic net. *Journal of the Royal Statistical Society B*, 67(2), 301–320. <https://doi.org/10.1111/j.1467-9868.2005.00503.x>
 :::

@@ -34,9 +34,6 @@ library(dplyr)
 library(readr)
 library(lubridate)
 
-# tidymodels attaches modeldata, whose own `penguins` (with different column
-# names) would mask the base-R one: make sure we use R's built-in version.
-penguins <- datasets::penguins
 ```
 
 ## 1. Why a capstone?
@@ -115,13 +112,13 @@ Males are about 800 g heavier on average (the interval for female − male runs 
 
 **2. Import.** Read the raw file with `read_csv()` / `read_delim()` and **never edit the raw file by hand**. Check `glimpse()`: numbers read as text, dates read as text, and columns read as logical because their first rows are empty are the usual surprises. Fix them with `col_types =` or `na =` at import.
 
-**3. Clean.** Keep a numbered list of decisions, each with the number of rows affected: recoding, removing impossible values, handling missing values (lesson 20), creating new variables. Cleaning steps that use only one row at a time (recoding a value, computing a ratio) can be done before splitting; anything that *learns from the data* (imputation by the mean, scaling, choosing categories to merge) belongs inside a **recipe** fitted on the training set (lesson 44).
+**3. Clean.** Keep a numbered list of decisions, each with the number of rows affected: recoding, removing impossible values, handling missing values (lesson 20), creating new variables. Cleaning steps that use only one row at a time (recoding a value, computing a ratio) can be done before splitting; anything that *learns from the data* (imputation by the mean, scaling, choosing categories to merge) belongs inside the `fit_predict()` function, learned on the training set (lesson 44).
 
 **4. Explore.** Look at each important variable alone (histograms, bar charts) and then against the outcome. Every figure needs a title or caption, axis labels with units, and one sentence saying what you see. Note anything that will influence the analysis: skewness, outliers, very unequal group sizes, strong correlations between predictors.
 
 **5. Infer.** Choose **one** inferential question and the tool that fits it: a t-test or Wilcoxon test for two means, a chi-squared test or a difference in proportions for two rates, ANOVA for several groups, a regression coefficient with its confidence interval when other variables must be held fixed. Report the estimate, its 95% CI and the p-value; check the assumptions that matter; say what the result means in the units of the problem.
 
-**6. Model.** Define the outcome and the metric *before* fitting (RMSE/MAE for numbers; ROC AUC, log-loss and a confusion matrix at a justified threshold for classes). Split the data first (`initial_split(strata = )`, or by time when the data are ordered in time), fit a **baseline** (the mean, the majority class, or a simple regression), then one or two more flexible models tuned with cross-validation on the training set. Use the test set **once**.
+**6. Model.** Define the outcome and the metric *before* fitting (RMSE/MAE for numbers; ROC AUC, log-loss and a confusion matrix at a justified threshold for classes). Split the data first (stratified on the outcome, or by time when the data are ordered in time), fit a **baseline** (the mean, the majority class, or a simple regression), then one or two more flexible models tuned with cross-validation on the training set. Use the test set **once**.
 
 **7. Interpret.** Which variables matter, in which direction, by how much (coefficients, odds ratios, partial dependence or variable importance)? Is the improvement over the baseline large enough to be useful? Then the limitations: who is the population, what is missing, what could be confounded, how stable the result is.
 
@@ -148,7 +145,7 @@ glimpse(travel)
 ```
 
 - **Inference.** How much shorter is `TotalTime` with `Take407All == "Yes"`? Compare a Welch t-test with a regression that also adjusts for `GoingTo` and `start_hour`. Does the difference change?
-- **Prediction.** Predict `TotalTime` from information available *before* leaving (day of week, direction, start time, route). With about 200 rows, use repeated cross-validation (`vfold_cv(repeats = )`) instead of a single small test set, and compare a linear model with a random forest and with the mean.
+- **Prediction.** Predict `TotalTime` from information available *before* leaving (day of week, direction, start time, route). With about 200 rows, use repeated cross-validation (new random folds each time, then average) instead of a single small test set, and compare a linear model with a random forest and with the mean.
 - **Traps.** The dates use two different formats (fixed above with `mdy()`; check that `weekdays(date)` matches `DayOfWeek`). `FuelEconomy` uses `-` for missing. `MovingTime`, `AvgSpeed` and the comments are measured *during* the trip — they cannot be predictors of total time. The driver chose when to take the toll road (perhaps on days with expected traffic): the comparison is observational.
 - **Stretch.** Use the comments to create a "disruption" indicator and see whether it explains the largest residuals.
 
@@ -185,7 +182,7 @@ count(titanic, title, sort = TRUE)
 ```
 
 - **Inference.** Was "women and children first" applied equally in all classes? Fit a logistic regression of survival on sex, class and their interaction (lesson 41) and report odds ratios with confidence intervals; complement it with a table of survival rates.
-- **Prediction.** Predict survival with a recipe that imputes `Age` *inside* the recipe (e.g. `step_impute_median()` or `step_impute_bag()`), creates family size and groups rare titles, and compare a logistic regression, a random forest and the majority-class baseline with 10-fold CV and a final test set. Report ROC AUC and a confusion matrix.
+- **Prediction.** Predict survival with a `fit_predict()` function that imputes `Age` *inside* it, with values learned on the training part, creates family size and groups rare titles, and compare a logistic regression, a random forest and the majority-class baseline with 10-fold CV and a final test set. Report ROC AUC and a confusion matrix.
 - **Traps.** 177 ages and 687 cabins are missing — not at random (missing ages are more common in third class). `PassengerId`, `Name` and `Ticket` are identifiers, not predictors (but `Name` contains the title). Lessons 44–45 already use a version of this dataset: your report must go beyond them (feature engineering, interaction, calibration).
 - **Stretch.** Check calibration: group passengers by predicted probability and compare with observed survival rates.
 
@@ -205,7 +202,7 @@ colSums(is.na(adult))[colSums(is.na(adult)) > 0]
 
 - **Inference.** Estimate the gender gap in the proportion earning more than 50K, first raw (difference in proportions with a CI) and then adjusted for age, education, hours and occupation (logistic regression). How do the two compare, and why can neither be read as "the effect of gender"?
 - **Prediction.** Predict `high_income` with a penalised logistic regression and gradient boosting (lessons 43 and 47), tuned with cross-validation; report ROC AUC and choose a threshold. Then compute recall and false-positive rate **separately for women and men**: is the model equally accurate for both groups?
-- **Traps.** `fnlwgt` is a survey weight, not a characteristic of the person; leave it out of the predictors (or learn how to use survey weights). `education` and `educational_num` encode the same thing. Most `capital_gain` values are 0, a few are huge. Rare categories of `native_country` need grouping (`step_other()`), inside the recipe.
+- **Traps.** `fnlwgt` is a survey weight, not a characteristic of the person; leave it out of the predictors (or learn how to use survey weights). `education` and `educational_num` encode the same thing. Most `capital_gain` values are 0, a few are huge. Rare categories of `native_country` need grouping; which ones are rare is decided on the training set.
 - **Stretch.** Remove `gender` and `relationship` from the predictors: does the gap in error rates between groups disappear? Why or why not?
 
 ## 6. Milestones
@@ -268,7 +265,7 @@ execute:
 #| label: setup
 #| include: false
 library(tidyverse)
-library(tidymodels)
+library(caret)   # or the packages of lessons 44-48
 set.seed(2024)
 ```
 
@@ -382,7 +379,7 @@ Without a baseline (e.g. always predicting the training mean) we cannot tell whe
 ::: {.callout-note collapse="true" icon="false"}
 ## Q3. Which of these may be done before splitting the data: (a) converting text dates to dates, (b) replacing missing ages with the mean age, (c) removing an identifier column?
 
-(a) and (c): they use one row at a time and learn nothing from the other rows. (b) uses the data to compute the mean and must be done inside a recipe fitted on the training set.
+(a) and (c): they use one row at a time and learn nothing from the other rows. (b) uses the data to compute the mean and must be learned on the training set only.
 :::
 
 ## Summary
@@ -394,7 +391,7 @@ Without a baseline (e.g. always predicting the training mean) we cannot tell whe
 | Clean | `mutate()`, `case_when()`, `lubridate`, `stringr` | Is every decision written down and counted? |
 | Explore | `ggplot2`, `count()`, `summarise()` | What does each figure tell me? |
 | Infer | `t.test()`, `prop.test()`, `lm()`, `glm()` | Estimate, CI, assumptions? |
-| Model | `initial_split()`, `recipe()`, `vfold_cv()`, `tune_grid()` | Better than the baseline, on unseen data? |
+| Model | `R/ml_helpers.R` (lesson 44) or `caret::train()` (lesson 49) | Better than the baseline, on unseen data? |
 | Interpret | coefficients, permutation importance, partial dependence | What does it *not* show? |
 | Report | Quarto, inline R, `sessionInfo()` | Can someone else re-run it? |
 
@@ -408,6 +405,6 @@ Without a baseline (e.g. always predicting the training mean) we cannot tell whe
 
 - Wickham, Çetinkaya-Rundel & Grolemund, *R for Data Science* (2e), especially "Whole game" and "Communicate", <https://r4ds.hadley.nz>
 - Çetinkaya-Rundel & Hardin, *Introduction to Modern Statistics* (2e), <https://openintro-ims.netlify.app>
-- Kuhn & Silge, *Tidy Modeling with R*, <https://www.tmwr.org>
+- Kuhn & Johnson, *Applied Predictive Modeling*, Springer, 2013
 - Quarto, "Authoring" guide, <https://quarto.org/docs/authoring/markdown-basics.html>
 :::

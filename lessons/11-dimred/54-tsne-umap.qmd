@@ -467,9 +467,11 @@ Like PCA in [the PCA lesson](50-pca.qmd), UMAP can be a **preprocessing step** f
 ```{r}
 #| label: umap-split
 set.seed(2024)
-peng_split <- rsample::initial_split(peng, prop = 0.75, strata = species)
-peng_train <- rsample::training(peng_split)
-peng_test  <- rsample::testing(peng_split)
+# 75% of the penguins of each species
+rows <- unlist(lapply(split(seq_len(nrow(peng)), peng$species),
+                      \(i) sample(i, round(0.75 * length(i)))))
+peng_train <- peng[rows, ]
+peng_test  <- peng[-rows, ]
 
 # standardise with the TRAINING means and SDs
 train_x <- scale(peng_train[, num_vars])
@@ -505,19 +507,7 @@ c(umap_features = mean(pred_umap == peng_test$species),
 
 On the test set the classifier using UMAP features has an accuracy of `r round(mean(pred_umap == peng_test$species), 3)`, compared with `r round(mean(pred_raw == peng_test$species), 3)` on the original variables. With only four informative variables there is little to gain from UMAP; it can help more with many noisy variables. Whether it helps must be checked on held-out data, ideally with cross-validation, and the UMAP settings tuned like any other hyperparameter.
 
-In a tidymodels workflow the `embed` package provides `step_umap()`, which does the same thing inside a recipe (fitted on the training data of each resample):
-
-```{r}
-#| label: step-umap
-#| eval: false
-umap_rec <- recipes::recipe(species ~ ., data = peng_train) |>
-  recipes::step_normalize(recipes::all_numeric_predictors()) |>
-  embed::step_umap(recipes::all_numeric_predictors(),
-                   num_comp = 2, neighbors = 15, min_dist = 0.1)
-```
-
-(This chunk is not run here because it needs the `embed` package.) A model with `ret_model = TRUE` contains an index stored outside R; to save it to disk use `uwot::save_uwot()` and `uwot::load_uwot()`, not `saveRDS()`.
-
+To save a UMAP model to disk use `uwot::save_uwot()` and `uwot::load_uwot()`, not `saveRDS()`: with `ret_model = TRUE` it contains an index stored outside R.
 ::: {.callout-warning .pitfall}
 ## Common pitfalls
 
@@ -686,7 +676,7 @@ On the penguins, whose species are easy to separate, the two averages are likely
 | `umap(x, n_neighbors, min_dist)` | UMAP map (matrix) |
 | `set.seed()` + `n_sgd_threads = 1` | exact reproducibility in `uwot` |
 | `umap(..., ret_model = TRUE)` + `umap_transform()` | fit on training data, place new points without leakage |
-| `embed::step_umap()` | UMAP inside a tidymodels recipe |
+| `uwot::save_uwot()`, `load_uwot()` | Save and reload a UMAP model |
 
 - Linear methods cannot **unroll curved structure**; t-SNE and UMAP aim to keep **neighbours** together instead of all distances.
 - Both methods are **stochastic** and sensitive to their settings: interpret only what is stable across seeds and settings.
