@@ -78,7 +78,11 @@ If you prefer not to be counted, open <https://gianluca-sottile.github.io/An-R-T
 
 ## License and citation
 
-The course is released under the [Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)](https://creativecommons.org/licenses/by-sa/4.0/) license (see [LICENSE](https://github.com/gianluca-sottile/An-R-Tutorial-for-Beginners/blob/master/LICENSE)): you may reuse and adapt it, with attribution, under the same license. If you use it in your teaching, a link back is appreciated:
+The course is released under the [Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International (CC BY-NC-SA 4.0)](https://creativecommons.org/licenses/by-nc-sa/4.0/) license (see [LICENSE](https://github.com/gianluca-sottile/An-R-Tutorial-for-Beginners/blob/master/LICENSE)): you may reuse and adapt it for **non-commercial** purposes, with attribution, under the same license. For commercial use, please write to the author.
+
+This license applies from 2 January 2027. Versions published before that date remain available under [CC BY-SA 4.0](https://github.com/gianluca-sottile/An-R-Tutorial-for-Beginners/blob/4b58628/LICENSE). Datasets and other third-party materials keep their own terms.
+
+If you use it in your teaching, a link back is appreciated:
 
 > Sottile, G. (2026). *From Data to Models with R: A beginner's course in statistics and machine learning*. <https://gianluca-sottile.github.io/An-R-Tutorial-for-Beginners/>
 

@@ -1,5 +1,5 @@
 [![Publish site](https://github.com/gianluca-sottile/An-R-Tutorial-for-Beginners/actions/workflows/publish.yml/badge.svg)](https://github.com/gianluca-sottile/An-R-Tutorial-for-Beginners/actions/workflows/publish.yml)
-[![License: CC BY-SA 4.0](https://img.shields.io/badge/License-CC%20BY--SA%204.0-lightgrey.svg)](LICENSE)
+[![License: CC BY-NC-SA 4.0](https://img.shields.io/badge/License-CC%20BY--NC--SA%204.0-lightgrey.svg)](LICENSE)
 [![GitHub stars](https://img.shields.io/github/stars/gianluca-sottile/An-R-Tutorial-for-Beginners?style=social)](https://github.com/gianluca-sottile/An-R-Tutorial-for-Beginners)
 
 # From Data to Models with R
@@ -84,4 +84,6 @@ Old lesson URLs (`R-course_lesson-N.html`) redirect automatically to the new pag
 
 ## License
 
-Content is licensed under [CC BY-SA 4.0](LICENSE). © Gianluca Sottile, University of Palermo.
+© Gianluca Sottile, University of Palermo. Since 2 January 2027 the course is licensed under [CC BY-NC-SA 4.0](LICENSE): you may reuse and adapt it for non-commercial purposes, with attribution and under the same license. For commercial use, write to gianluca.sottile@unipa.it.
+
+Versions published before that date (up to commit `4b58628`) remain available under [CC BY-SA 4.0](https://github.com/gianluca-sottile/An-R-Tutorial-for-Beginners/blob/4b58628/LICENSE). Datasets and other third-party materials keep their own terms.
