@@ -72,6 +72,12 @@ Il calendario è indicativo; i docenti possono adattarlo.
 **Gianluca Sottile** — Università degli Studi di Palermo.
 [Pagina personale](https://www.unipa.it/persone/docenti/s/gianluca.sottile) · [GitHub](https://github.com/gianluca-sottile) · gianluca.sottile@unipa.it
 
+## Privacy {#privacy}
+
+Questo sito conta le visite con [GoatCounter](https://www.goatcounter.com), per capire quali lezioni vengono lette e come migliorare il corso. Non c'è pubblicità, e il contatore non usa **nessun cookie** e non salva nulla nel tuo browser. (Il sito vi ricorda solo scelte tecniche, come la lingua.) GoatCounter registra la pagina visitata, la pagina di provenienza, il browser, il sistema operativo, la lingua, la larghezza dello schermo e il Paese. L'indirizzo IP serve a riconoscere visite ripetute entro poche ore e a ricavare il Paese, ma non viene conservato. I dettagli sono nell'[informativa di GoatCounter](https://www.goatcounter.com/privacy) (in inglese).
+
+Se preferisci non essere conteggiato, apri una volta <https://gianluca-sottile.github.io/An-R-Tutorial-for-Beginners/#toggle-goatcounter>: il tuo browser verrà escluso (questa scelta viene salvata nel browser).
+
 ## Licenza e citazione
 
 Il corso è distribuito con licenza [Creative Commons Attribuzione - Condividi allo stesso modo 4.0 Internazionale (CC BY-SA 4.0)](https://creativecommons.org/licenses/by-sa/4.0/) (vedi [LICENSE](https://github.com/gianluca-sottile/An-R-Tutorial-for-Beginners/blob/master/LICENSE)): puoi riutilizzarlo e adattarlo, citando la fonte, con la stessa licenza. Se lo usi nella tua didattica, un link al corso è gradito:

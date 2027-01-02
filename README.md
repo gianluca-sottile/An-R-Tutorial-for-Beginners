@@ -69,7 +69,7 @@ _quarto.yml           site configuration, navigation
 index.qmd, setup.qmd, learning-path.qmd, glossary.qmd, about.qmd
 lessons/              73 lessons, one folder per module
 it/                   Italian version (same file names; no deep-learning track)
-assets/               theme (SCSS), custom CSS, language switch and icon tags
+assets/               theme (SCSS), custom CSS, language switch, icon tags and visit counter
 _common.R             options and ggplot theme shared by all lessons
 R/                    ml_helpers.R, the functions written in lesson 44 and reused later
 _freeze/              stored results of every lesson (commit it)

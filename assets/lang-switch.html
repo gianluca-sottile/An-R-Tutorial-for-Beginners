@@ -111,6 +111,9 @@
       if (el) el.innerHTML = el.innerHTML.replace(f[1], f[2]);
     });
 
+    var privacy = document.querySelector('.nav-footer a[href$="/about.html#privacy"]');
+    if (privacy) privacy.href = new URL('it/about.html#privacy', root).href;
+
     // ... and point navbar links (and logo/title) to the Italian pages
     document.querySelectorAll('#quarto-header a[href]').forEach(function (a) {
       if (a.closest('.lang-switch')) return;

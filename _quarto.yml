@@ -300,7 +300,7 @@ website:
     left: |
       © 2026 [Gianluca Sottile](https://www.unipa.it/persone/docenti/s/gianluca.sottile) · University of Palermo
     center: |
-      Content licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+      Content licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) · [Privacy](https://gianluca-sottile.github.io/An-R-Tutorial-for-Beginners/about.html#privacy)
     right: |
       Built with [Quarto](https://quarto.org) & [webR](https://docs.r-wasm.org/webr/latest/)
 
@@ -310,7 +310,9 @@ format:
       light: [cosmo, assets/theme-light.scss]
       dark: [cosmo, assets/theme-dark.scss]
     css: assets/custom.css
-    include-in-header: assets/icons.html
+    include-in-header:
+      - assets/icons.html
+      - assets/analytics.html
     include-after-body: assets/lang-switch.html
     toc: true
     toc-depth: 3

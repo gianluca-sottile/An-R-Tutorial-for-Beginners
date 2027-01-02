@@ -70,6 +70,12 @@ The schedule is indicative; instructors can adapt it.
 **Gianluca Sottile** — University of Palermo.
 [Personal page](https://www.unipa.it/persone/docenti/s/gianluca.sottile) · [GitHub](https://github.com/gianluca-sottile) · gianluca.sottile@unipa.it
 
+## Privacy {#privacy}
+
+This site counts visits with [GoatCounter](https://www.goatcounter.com), to learn which lessons are read and how to improve the course. There is no advertising, and the counter uses **no cookies** and stores nothing in your browser. (The site itself only remembers technical choices there, such as the language.) GoatCounter records the page visited, the page you came from, browser, operating system, language, screen width and country. The IP address is used to recognise repeated views within a few hours and to derive the country, but it is not stored. Details are in the [GoatCounter privacy policy](https://www.goatcounter.com/privacy).
+
+If you prefer not to be counted, open <https://gianluca-sottile.github.io/An-R-Tutorial-for-Beginners/#toggle-goatcounter> once: your browser will be excluded (this choice is saved in your browser).
+
 ## License and citation
 
 The course is released under the [Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)](https://creativecommons.org/licenses/by-sa/4.0/) license (see [LICENSE](https://github.com/gianluca-sottile/An-R-Tutorial-for-Beginners/blob/master/LICENSE)): you may reuse and adapt it, with attribution, under the same license. If you use it in your teaching, a link back is appreciated:
